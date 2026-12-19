@@ -1,0 +1,153 @@
+﻿using System;
+using System.IO;
+using System.Threading;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Forms=System.Windows.Forms;
+namespace MuseWall {
+class MainClass {
+ static void Assert(bool pass,string name){
+  if(!pass)throw new Exception(name);
+  File.AppendAllText("checks.txt","PASS "+name+"\n");
+ }
+ static void FlushTest(){
+  for(int i=0;i<7;i++){Forms.Application.DoEvents();Thread.Sleep(20);}
+ }
+ static System.Drawing.Color[] Pixels(IntPtr h){
+  var b=Win.Bounds(h);
+  using(var bmp=new System.Drawing.Bitmap(180,90)){
+   using(var g=System.Drawing.Graphics.FromImage(bmp))g.CopyFromScreen(b.L,b.T,0,0,bmp.Size);
+   var points=new System.Drawing.Color[180*90];
+   for(int y=0;y<90;y++)for(int x=0;x<180;x++)points[180*y+x]=bmp.GetPixel(x,y);
+   return points;
+  }
+ }
+ static void PixelTest(){
+  var layer=new Underlay{Protect=true};
+  using(var a=new Forms.Form())using(var b=new Forms.Form()){
+   try{
+    var area=Forms.Screen.PrimaryScreen.WorkingArea;
+    foreach(var form in new[]{a,b}){
+     form.FormBorderStyle=Forms.FormBorderStyle.None;form.StartPosition=Forms.FormStartPosition.Manual;
+     form.ShowInTaskbar=false;form.SetBounds(area.Left+area.Width/2,area.Top+area.Height/2,200,110);
+    }
+    a.BackColor=System.Drawing.Color.FromArgb(248,247,244);b.BackColor=System.Drawing.Color.FromArgb(60,108,170);
+    a.Paint+=(s,e)=>{using(var font=new System.Drawing.Font("Arial",22,System.Drawing.FontStyle.Bold))e.Graphics.DrawString("Muse",font,System.Drawing.Brushes.Black,8,10);};
+    var h=a.Handle;var w=b.Handle;
+    Win.ShowWindow(h,4);Win.SetWindowPos(h,(IntPtr)(-1),0,0,0,0,0x13);
+    a.Update();FlushTest();
+    int color=Underlay.Detect(h);
+    Assert(color==System.Drawing.ColorTranslator.ToWin32(a.BackColor),"detected fixture background "+color.ToString("X"));
+    var before=Pixels(h);
+    Assert(Win.Prepare(w,100),"test backing surface");
+    layer.Sync(h,w,color,32);b.Update();a.Update();FlushTest();
+    var after=Pixels(h);
+    int textCount=0,unchanged=0,changed=0;
+    for(int i=0;i<before.Length;i++){
+     if(before[i].R<110){textCount++;if(before[i]==after[i])unchanged++;}
+     if(before[i].R==248&&after[i].R<220&&after[i].B>after[i].R)changed++;
+    }
+    Assert(textCount>100&&textCount==unchanged,"foreground glyph pixels unchanged: "+unchanged+" / "+textCount);
+    Assert(changed>9000,"background pixels blended: "+changed);
+    layer.Restore();Win.ShowWindow(w,0);FlushTest();
+    var restored=Pixels(h);
+    Assert(System.Linq.Enumerable.SequenceEqual(before,restored),"pixel-perfect fixture restoration");
+   }finally{layer.Restore();}
+  }
+ }
+ static void Exercise(Panel panel){
+  File.WriteAllText("checks.txt","");
+  var page=(System.Windows.Controls.Grid)panel.Window.Content;page.Background=panel.Window.Background;panel.Window.Content=null;page.Resources=panel.Window.Resources;page.Measure(new Size(890,682));page.Arrange(new Rect(0,0,890,682));page.UpdateLayout();
+  var image=new RenderTargetBitmap(890,682,96,96,PixelFormats.Pbgra32);
+  image.Render(page);panel.Window.Content=page;
+  var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
+  using(var file=File.Create("panel-test.png"))encoder.Save(file);
+  panel.Test();
+  var command=Player.Arguments(@"D:\Steam library\431960\abcd\project.json","MuseWall-test",800,600);
+  Assert(command.Contains("-playInWindow \"MuseWall-test\"")&&command.Contains(" -borderless")&&!command.Contains("-monitor"),"separate player");
+  var fillCmd=Player.FillArguments("MuseWall-test");
+  Assert(fillCmd.Contains("-control applyProperties")&&fillCmd.Contains("-location \"MuseWall-test\"")&&fillCmd.Contains("RAW~({\"fill\":true})~END"),"fill cover property command");
+  var controller=new Player();
+  string exe=Process.GetCurrentProcess().MainModule.FileName;
+  var name="MuseWall-Check-"+Guid.NewGuid().ToString("N");
+  controller.Track(name,exe);
+  controller.Close();
+  using(var late=new Forms.Form()){
+   late.Text=name; var hLate=late.Handle;
+   for(int i=0;i<25&&!late.IsDisposed;i++){Thread.Sleep(30);Forms.Application.DoEvents();}
+   Assert(late.IsDisposed,"cancel before player becomes ready");
+  }
+  using(var host=new Forms.Form())
+  using(var wall=new Forms.Form()){
+   host.ShowInTaskbar=false;host.FormBorderStyle=Forms.FormBorderStyle.None;
+   host.StartPosition=Forms.FormStartPosition.Manual;host.SetBounds(-12000,-12000,820,540);
+   wall.ShowInTaskbar=false;wall.StartPosition=Forms.FormStartPosition.Manual;
+   wall.SetBounds(-12000,-12000,640,400);
+   var h=host.Handle;var w=wall.Handle;
+   Win.ShowWindow(h,4);
+   Assert(Win.Prepare(w,21),"prepare window");
+   Assert((Win.GetWindowLong(w,-20)&Win.Flags)==Win.Flags,"input pass through and no activate");
+   Assert(Win.Align(h,w)&&Win.IsWindowVisible(w),"follow");
+   Assert(Win.GetWindow(h,2)==w,"wallpaper below the host, not over its text");
+   Win.Rect bounds;Win.GetWindowRect(w,out bounds);
+   Assert(bounds.Equals(Win.Bounds(h)),"geometry");
+   Win.SetWindowPos(h,IntPtr.Zero,-13000,-12000,580,410,0x14);
+   Assert(Win.Align(h,w)&&Win.GetWindowRect(w,out bounds)&&bounds.Equals(Win.Bounds(h)),"resize");
+   int key,mode;byte alpha;
+   Assert(Win.Opacity(w,30)&&Win.GetLayeredWindowAttributes(w,out key,out alpha,out mode)&&Math.Abs(alpha-76)<2,"opacity");
+   Assert(Underlay.Dominant(new int[20])==0&&Underlay.Dominant(new[]{1,2,3})==-1,"solid color detection");
+   Assert(Underlay.Dominant(System.Linq.Enumerable.Repeat(0x0000ff,20))==-1,"reject saturated color");
+   int original=Win.GetWindowLong(h,-20);
+   var testLayer=new Underlay();
+   testLayer.Sync(h,w,0xedeff1);
+   Assert(Win.GetLayeredWindowAttributes(h,out key,out alpha,out mode)&&mode==2&&alpha==201,"21 percent wallpaper");
+   testLayer.Strength(30);
+   Assert(Win.GetLayeredWindowAttributes(h,out key,out alpha,out mode)&&alpha==178,"adjust strength while active");
+   Assert(Win.GetWindow(h,2)==w&&Win.IsWindowVisible(Win.GetWindow(w,2)),"wallpaper and backing below host");
+   testLayer.Restore();
+   Assert(Win.GetWindowLong(h,-20)==original,"original host style restored");
+   Win.SetWindowLong(h,-20,original|0x80000);
+   Win.SetLayeredWindowAttributes(h,0,255,2);
+   testLayer.Sync(h,w,0xedeff1);
+   Assert(Win.GetLayeredWindowAttributes(h,out key,out alpha,out mode)&&alpha==201,"existing host layered style supported");
+   testLayer.Restore();
+   Assert(Win.GetLayeredWindowAttributes(h,out key,out alpha,out mode)&&alpha==255&&mode==2,"preserved original host alpha");
+   Win.SetWindowLong(h,-20,original);
+   Win.ShowWindow(h,0);
+   Assert(Win.Align(h,w)&&!Win.IsWindowVisible(w),"hide");
+   wall.Text=name+"-second";controller.Track(wall.Text,exe);
+   controller.Tick(h,20);Assert(!controller.Pending,"attach only selected player");
+   controller.Close();Forms.Application.DoEvents();
+   Assert(wall.IsDisposed&&!host.IsDisposed,"restore without closing host");
+  }
+ }
+ [STAThread] static int Main(string[] args){
+  bool test=Array.IndexOf(args,"--test")>=0;
+  bool silent=Array.IndexOf(args,"--silent")>=0||Array.IndexOf(args,"--tray")>=0;
+  if(test)Environment.CurrentDirectory=AppDomain.CurrentDomain.BaseDirectory;
+  try{
+   try{Win.SetProcessDpiAwarenessContext(new IntPtr(-4));}catch{}
+   bool first;
+   using(var lockApp=new Mutex(true,@"Local\MuseWallPanelV1"+(test?"-test":""),out first))
+   using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\MuseWallShowV1"+(test?"-test":""))){
+    if(!first){show.Set();return 0;}
+    var app=new Application();
+    var panel=new Panel(test);
+    if(test){Exercise(panel);if(Array.IndexOf(args,"--pixels")>=0)PixelTest();return 0;}
+    app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
+    var dock=new DesktopDock(panel);
+    var callback=ThreadPool.RegisterWaitForSingleObject(show,(s,t)=>app.Dispatcher.BeginInvoke((Action)dock.Open),null,-1,false);
+    panel.Window.Closed+=(s,e)=>app.Shutdown();
+    if(!silent){dock.Open();}
+    try{return app.Run();}finally{callback.Unregister(null);dock.Dispose();panel.Release();}
+   }
+  }catch(Exception e){
+   if(test)File.AppendAllText("checks.txt",e.ToString());
+   else MessageBox.Show(e.Message,"Muse 壁纸伴侣");
+   return 1;
+  }
+ }
+}
+}

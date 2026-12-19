@@ -1,0 +1,12 @@
+# Build artifacts & local test outputs
+*.exe
+*.pdb
+checks.txt
+panel-test.png
+dist/
+
+# Logs & OS files
+*.log
+*.bak
+Thumbs.db
+desktop.ini

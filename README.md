@@ -1,0 +1,117 @@
+# Muse 壁纸伴侣（Muse-Wallpaper）
+
+为 Windows **Muse 桌面端**（`Facebook.Muse`，WinUI 3 + WebView2）打造的轻量级 **Wallpaper Engine 动态壁纸伴侣**。
+
+不修改 Muse 安装包、不需要开启调试端口，通过 Windows 底层合成将 Wallpaper Engine 动态壁纸铺满在 Muse 窗口下方，并附带一个**无托盘、静默驻留、可自由拖动的 Q 版人物挂件入口**。
+
+<p align="center">
+  <img src="assets/chibi.png" width="160" alt="Muse Wallpaper Chibi Mascot" />
+</p>
+
+> An independent Windows desktop wallpaper companion for the Muse desktop app (`Facebook.Muse`) powered by Wallpaper Engine. Preserves the unmodified MSIX app with full-bleed cover scaling, a draggable chibi launcher widget, tray-less silent residency, and optional in-memory text protection with automatic hide-on-scroll.
+
+---
+
+## ✨ 功能特性
+
+- **零侵入保留原版 Muse**：不修改 `WindowsApps` 签名包，不依赖 CDP / WebView2 调试开关（Muse 官方已禁止 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 等覆写项）。
+- **直连 Wallpaper Engine 壁纸库**：自动读取 Steam 创意工坊 `431960`、本地制作（`myprojects`）及内置项目（`defaultprojects`）中的视频、动态场景（Scene）和网页（Web）壁纸，支持按名称或工坊 ID 搜索。
+- **自动全屏铺满（无黑边）**：自动检测工坊网页壁纸的 `general.properties.fill` 布尔属性，通过 Wallpaper Engine CLI `RAW~({"fill":true})~END` 开启 `cover` 铺满，不改动工坊原文件。
+- **可拖动 Q 版人物挂件**：在 Muse 窗口内显示透明底 Q 版形象（隶属于 Muse 主窗口，不会被 WebView2/WinUI 合成层遮挡）：
+  - **轻点**（移动 `< 5px`）：打开壁纸设置面板；
+  - **按住拖动**（移动 `≥ 5px`）：在 Muse 窗口内自由摆放并自动记住相对右下角位置（保存于 `%USERPROFILE%\.muse-wallpaper\dock_pos.txt`）；
+  - 透明区域鼠标穿透，随 Muse 最小化/还原自动显隐。
+- **无系统托盘图标 + 开机静默驻留**：支持 `--silent` 参数后台等待，不占用系统托盘；打开 Muse 即自动挂载挂件并恢复上次壁纸设置；退出入口内置在设置面板右下角（**「退出伴侣」**）。
+- **可选「文字保护」与滚动避让**：通过 `PrintWindow` 在本机内存中逐像素补偿文字与图标（平滑距离渐变 Alpha，侧栏与主背景自然透出壁纸，文字保持 100% 原始亮度）；监听滚轮与大面积帧跳变，**滚动时自动隐藏避让消除重影**，停稳约 `130ms` 后恢复清晰。
+- **资源自动释放**：最小化或隐藏 Muse 立即隐藏壁纸并还原窗口透明度；持续隐藏约 5 秒后自动关闭播放器窗口，还原后自动重建并跟随。
+
+---
+
+## 📦 环境要求
+
+- Windows 10 / 11（64 位）
+- 已安装并运行 **Wallpaper Engine**（Steam 版）
+- 已安装 **Muse 桌面端**（`Facebook.Muse`）
+- .NET Framework 4.x（Windows 10/11 默认自带，源码编译使用系统内置 `csc.exe`，**零第三方依赖**）
+
+---
+
+## 🚀 快速安装（推荐：Release 预编译包）
+
+1. 前往本仓库 **Releases** 下载 `Muse-Wallpaper-v1.0.0-win-x64.zip` 并解压到固定目录。
+2. 在解压目录打开 PowerShell，运行：
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+   脚本会自动：
+   - 创建桌面快捷方式 `Muse 壁纸伴侣.lnk`；
+   - 配置当前用户开机静默自启（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MuseWallpaper`，带 `--silent` 参数）；
+   - 立即在后台静默启动（无窗口、无托盘）。
+   > 如不想启用开机自启，可加参数 `-NoAutoStart`。
+3. 打开 Muse，点击右下角（可拖动）的 **Q 版人物挂件**，选择壁纸、调整强度、按需勾选 **「文字保护」**，点击 **「应用到 Muse」** 即可。
+
+---
+
+## 🛠️ 从源码构建与测试
+
+仓库不依赖任何 NuGet 包或第三方 SDK，直接用 Windows 自带 `.NET Framework 4.0+` 编译器构建：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+`build.ps1` 会：
+1. 生成应用图标 `MuseWall.ico`（若不存在）；
+2. 编译内嵌 `Panel.xaml` 与 `assets\chibi.png` 的单文件 `MuseWallpaper.exe`；
+3. 自动运行模拟窗口与像素保护测试（结果输出至 `checks.txt` 与 `panel-test.png`）。
+
+> 若 `MuseWallpaper.exe` 正在运行，重新编译前请先在设置面板点击 **「退出伴侣」**。
+
+---
+
+## 🔒 隐私与安全说明
+
+- **「文字保护」默认关闭**：仅在你手动勾选并应用后启用；`PrintWindow` 画面处理**完全在本机内存中完成**，不写磁盘、不截图落盘、不访问剪贴板、不联网、不做 OCR。
+- **网页壁纸提示**：选择 `Web` 类型壁纸时，首次手动应用会弹出信任确认提示（由 Wallpaper Engine 渲染）。
+- **无网络监听**：本程序不开放任何本地 HTTP / WebSocket 调试端口，不安装系统服务，不修改系统壁纸或 Muse 客户端文件。
+- **本地配置位置**：
+  - 启用状态、强度与文字保护选项：`%USERPROFILE%\.muse-wallpaper\enabled.txt`
+  - 挂件位置偏移：`%USERPROFILE%\.muse-wallpaper\dock_pos.txt`
+  - 上次选择缓存：`%LOCALAPPDATA%\MuseWallpaper\choice.txt`
+
+---
+
+## 🧹 停用与卸载
+
+- **临时停用壁纸**：点击 Q 版挂件 → **「恢复默认」**（停止播放并还原 Muse 原始外观）。
+- **彻底退出后台**：点击 Q 版挂件 → **「退出伴侣」**。
+- **一键卸载**（清理后台进程、开机自启、桌面快捷方式与本地配置）：
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1
+  ```
+  完成后直接删除程序目录即可。
+
+---
+
+## 📁 目录结构
+
+| 文件 | 说明 |
+| :--- | :--- |
+| `Main.cs` | 程序入口、单实例互斥锁、`--silent` 静默模式与自动化/像素测试 |
+| `Panel.xaml` / `Panel.cs` | WPF 壁纸库设置面板、搜索筛选、状态恢复与退出控制 |
+| `DesktopExtension.cs` | 隶属于 Muse 主窗口的透明可拖动 Q 版挂件与位置持久化 |
+| `Library.cs` | Steam 库、创意工坊 `431960` 与 Wallpaper Engine 项目元数据扫描 |
+| `WindowLink.cs` | `Muse.Root` 主窗口识别、播放器启动、Z 序对齐与 `fill` 自动铺满 |
+| `Underlay.cs` | `WS_EX_LAYERED` 透明底板管理、主背景色识别与状态无损还原 |
+| `Ink.cs` | 平滑逐像素 Alpha 文字保护层、滚轮/帧跳变自动避让消除重影 |
+| `assets/chibi.png` | 内嵌的 Q 版透明人物挂件素材 |
+| `icon.ps1` / `build.ps1` | 图标生成与一键编译测试脚本 |
+| `install.ps1` / `uninstall.ps1` | 一键安装（快捷方式 + 静默自启）与卸载脚本 |
+
+---
+
+## 📄 开源协议与说明
+
+- 本项目以 [MIT License](LICENSE) 开源。
+- 仅调用 Wallpaper Engine 官方公开命令行接口（[CLI 文档](https://help.wallpaperengine.io/en/functionality/cli.html)）；与 Meta / Muse 或 Wallpaper Engine 官方无隶属关系。
+- 欢迎替换 `assets/chibi.png` 自定义你喜欢的透明底挂件形象（重新运行 `.\build.ps1` 即可内嵌打包）。
