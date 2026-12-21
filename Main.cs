@@ -59,12 +59,26 @@ class MainClass {
  }
  static void Exercise(Panel panel){
   File.WriteAllText("checks.txt","");
-  var page=(System.Windows.Controls.Grid)panel.Window.Content;page.Background=panel.Window.Background;panel.Window.Content=null;page.Resources=panel.Window.Resources;page.Measure(new Size(890,682));page.Arrange(new Rect(0,0,890,682));page.UpdateLayout();
-  var image=new RenderTargetBitmap(890,682,96,96,PixelFormats.Pbgra32);
-  image.Render(page);panel.Window.Content=page;
+  var page=(System.Windows.Controls.Grid)panel.Window.Content;page.Background=panel.Window.Background;panel.Window.Content=null;page.Resources=panel.Window.Resources;page.Measure(new Size(910,710));page.Arrange(new Rect(0,0,910,710));page.UpdateLayout();
+  var image=new RenderTargetBitmap(910,710,96,96,PixelFormats.Pbgra32);
+  image.Render(page);
   var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
   using(var file=File.Create("panel-test.png"))encoder.Save(file);
+  panel.Window.Content=page;
+  panel.ShowTuneForTest();
+  page=(System.Windows.Controls.Grid)panel.Window.Content;panel.Window.Content=null;page.Measure(new Size(910,710));page.Arrange(new Rect(0,0,910,710));page.UpdateLayout();
+  var tuneImg=new RenderTargetBitmap(910,710,96,96,PixelFormats.Pbgra32);
+  tuneImg.Render(page);panel.Window.Content=page;
+  var tuneEnc=new PngBitmapEncoder();tuneEnc.Frames.Add(BitmapFrame.Create(tuneImg));
+  using(var file=File.Create("panel-tune-test.png"))tuneEnc.Save(file);
   panel.Test();
+  var wo=new WallOptions{Blur=12,Brightness=130,Contrast=160,Saturation=150,Fit="contain",FlipX=true,PosX=25,PosY=75,Zoom=140,Transparency=20,Darken=35,Speed=1.5};
+  var parsed=WallOptions.Parse(wo.Serialize());
+  Assert(parsed.Blur==12&&parsed.Brightness==130&&parsed.Contrast==160&&parsed.Saturation==150&&parsed.Fit=="contain"&&parsed.FlipX&&parsed.PosX==25&&parsed.PosY==75&&parsed.Zoom==140&&parsed.Transparency==20&&parsed.Darken==35&&Math.Abs(parsed.Speed-1.5)<0.001,"options serialize roundtrip");
+  Assert(ColorFilterEffect.Available,"hlsl color shader compiled");
+  double bw,bh,sx,sy,tx,ty;
+  VideoStage.ComputeLayout(1000,500,1920,1080,1.0,new WallOptions{Fit="cover",FlipX=true,Zoom=150,PosX=0,PosY=100},out bw,out bh,out sx,out sy,out tx,out ty);
+  Assert(bw>=999&&bh>500&&sx<-1.49&&sy>1.49&&tx>0&&ty<0,"video framing cover flip zoom position");
   var command=Player.Arguments(@"D:\Steam library\431960\abcd\project.json","MuseWall-test",800,600);
   Assert(command.Contains("-playInWindow \"MuseWall-test\"")&&command.Contains(" -borderless")&&!command.Contains("-monitor"),"separate player");
   var fillCmd=Player.FillArguments("MuseWall-test");

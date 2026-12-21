@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 namespace MuseWall {
 public class Wall {
- public string Title, Source, Kind, Project, Preview;
+ public string Title, Source, Kind, Project, Preview, VideoFile;
  public bool HasFill;
  public override string ToString(){return Title;}
 }
@@ -37,6 +37,14 @@ public class Library {
   if(!File.Exists(path)||new FileInfo(path).Length>32000000)return null;
   return path;
  }
+ static string SafeVideo(string folder,string relative){
+  if(String.IsNullOrWhiteSpace(relative)||relative.IndexOf(':')>=0||Path.IsPathRooted(relative))return null;
+  var path=Path.GetFullPath(Path.Combine(folder,relative));
+  if(!path.StartsWith(Path.GetFullPath(folder)+"\\",StringComparison.OrdinalIgnoreCase))return null;
+  if(!new[]{".mp4",".m4v",".mov",".wmv",".avi",".mkv",".webm"}.Contains(Path.GetExtension(path).ToLowerInvariant()))return null;
+  if(!File.Exists(path))return null;
+  return path;
+ }
  void Scan(string dir,string source){
   if(!Directory.Exists(dir))return;
   string[] folders;
@@ -60,8 +68,9 @@ public class Library {
      var fp=props!=null&&props.ContainsKey("fill")?props["fill"] as Dictionary<string,object>:null;
      if(fp!=null&&String.Equals(Field(fp,"type"),"bool",StringComparison.OrdinalIgnoreCase))hasFill=true;
     }catch{}
+    var videoFile=type=="video"?SafeVideo(folder,Field(j,"file")):null;
     if(!Items.Any(w=>String.Equals(w.Project,file,StringComparison.OrdinalIgnoreCase)))
-      Items.Add(new Wall{Title=title,Kind=type,Project=file,Preview=preview,Source=source,HasFill=hasFill});
+      Items.Add(new Wall{Title=title,Kind=type,Project=file,Preview=preview,VideoFile=videoFile,Source=source,HasFill=hasFill});
    }catch(Exception ex){Debug.WriteLine(ex.Message);}
   }
  }

@@ -3,6 +3,7 @@
 *.pdb
 checks.txt
 panel-test.png
+panel-tune-test.png
 dist/
 
 # Logs & OS files

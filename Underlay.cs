@@ -24,16 +24,35 @@ internal sealed class Backing : Form {
   base.WndProc(ref m);
  }
 }
+internal sealed class Scrim : Form {
+ public Scrim(){
+  FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
+  StartPosition=FormStartPosition.Manual;BackColor=Color.Black;
+  AutoScaleMode=AutoScaleMode.None;
+ }
+ protected override bool ShowWithoutActivation {get{return true;}}
+ protected override CreateParams CreateParams {
+  get{var cp=base.CreateParams;cp.ExStyle|=Win.Flags;return cp;}
+ }
+}
 internal sealed class Underlay {
  const int Layered=0x80000,ColorKey=1;
  IntPtr target;
- int pid,key;
+ int pid,key,darken;
  bool changed,wasLayered;
  int oldKey,oldMode;
  byte oldAlpha;
  Backing backing;
+ Scrim scrim;
  Ink ink;
  public bool Protect;
+ public void SetDarken(int value){
+  darken=Math.Max(0,Math.Min(100,value));
+  if(scrim!=null){
+   if(darken<=0){if(Win.IsWindowVisible(scrim.Handle))Win.ShowWindow(scrim.Handle,0);}
+   else Win.Opacity(scrim.Handle,darken);
+  }
+ }
  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h,IntPtr dc);
  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
@@ -112,7 +131,15 @@ internal sealed class Underlay {
     ink.Render(h,bounds);
     if(!ink.Suspended&&!Win.Below(h,ink.Handle,bounds))throw new Exception("无法定位文字保护层。");
    }
-   if(!Win.Below(ink==null||ink.Suspended?h:ink.Handle,wall,bounds)||!Win.Below(wall,backing.Handle,bounds))
+   IntPtr aboveWall=ink==null||ink.Suspended?h:ink.Handle;
+   if(darken>0){
+    if(scrim==null){scrim=new Scrim();var _=scrim.Handle;Win.Opacity(scrim.Handle,darken);}
+    if(!Win.Below(aboveWall,scrim.Handle,bounds))throw new Exception("无法排列暗化遮罩层。");
+    aboveWall=scrim.Handle;
+   }else if(scrim!=null&&Win.IsWindowVisible(scrim.Handle)){
+    Win.ShowWindow(scrim.Handle,0);
+   }
+   if(!Win.Below(aboveWall,wall,bounds)||!Win.Below(wall,backing.Handle,bounds))
     throw new Exception("无法排列壁纸底层。");
    if(!changed){
     backing.Update();
@@ -140,6 +167,7 @@ internal sealed class Underlay {
   }
   changed=false;target=IntPtr.Zero;
   if(ink!=null){ink.Dispose();ink=null;}
+  if(scrim!=null){scrim.Dispose();scrim=null;}
   if(backing!=null){backing.Dispose();backing=null;}
  }
 }

@@ -8,7 +8,7 @@
   <img src="assets/chibi.png" width="160" alt="Muse Wallpaper Chibi Mascot" />
 </p>
 
-> An independent Windows desktop wallpaper companion for the Muse desktop app (`Facebook.Muse`) powered by Wallpaper Engine. Preserves the unmodified MSIX app with full-bleed cover scaling, a draggable, resizable chibi launcher with idle gestures and interactive head pats, tray-less silent residency, and optional in-memory text protection with automatic hide-on-scroll.
+> An independent Windows desktop wallpaper companion for the Muse desktop app (`Facebook.Muse`) powered by Wallpaper Engine. Preserves the unmodified MSIX app with a GPU-accelerated video stage (live blur/brightness/contrast/saturation, framing, darken scrim, and 0.25x–2.00x playback speed), a draggable, resizable chibi launcher with idle gestures and interactive head pats, tray-less silent residency, and optional in-memory text protection with automatic hide-on-scroll.
 
 ---
 
@@ -17,6 +17,11 @@
 - **零侵入保留原版 Muse**：不修改 `WindowsApps` 签名包，不依赖 CDP / WebView2 调试开关（Muse 官方已禁止 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 等覆写项）。
 - **直连 Wallpaper Engine 壁纸库**：自动读取 Steam 创意工坊 `431960`、本地制作（`myprojects`）及内置项目（`defaultprojects`）中的视频、动态场景（Scene）和网页（Web）壁纸，支持按名称或工坊 ID 搜索。
 - **自动全屏铺满（无黑边）**：自动检测工坊网页壁纸的 `general.properties.fill` 布尔属性，通过 Wallpaper Engine CLI `RAW~({"fill":true})~END` 开启 `cover` 铺满，不改动工坊原文件。
+- **GPU 实时画面调节与播放速度**（设置面板顶部切换 **「画面调节」**，所有滑块实时生效、双击标签单独复位、分组或一键重置，自动保存至 `options.ini`）：
+  - **画面滤镜**（内建 HLSL `ps_2_0` GPU 着色器 + 高斯模糊）：壁纸模糊（`0–30 px`，带边缘防黑边补偿）、亮度（`30%–200%`）、对比度（`30%–200%`）、饱和度（`0%–200%`）；
+  - **构图与适配**：适配模式（`覆盖 / 填充 / 居中 / 拉伸`）、水平翻转开关、水平/垂直位置（`0%–100%`）、缩放（`50%–200%`）；
+  - **底色、遮罩与倍速**：壁纸透明度（`0%–100%`）、暗化遮罩（`0%–100%`）、播放速度（`0.25x–2.00x`，含 `0.5x / 0.75x / 1.0x / 1.25x / 1.5x / 2.0x` 快捷档位）；
+  - 视频壁纸由内置 GPU 舞台原生硬件解码（支持 H.264 / HEVC 等，窗口隐藏自动暂停释放 GPU，解码异常自动回退 Wallpaper Engine）；动态场景与网页壁纸由 Wallpaper Engine 渲染，同时实时支持壁纸强度、壁纸透明度与暗化遮罩。
 - **可拖动、缩放的 Q 版人物挂件**：在 Muse 窗口内显示透明底 Q 版形象（隶属于 Muse 主窗口，不会被 WebView2/WinUI 合成层遮挡）：
   - **轻点**（移动 `< 5px`）：打开壁纸设置面板；
   - **按住拖动**（移动 `≥ 5px`）：在 Muse 窗口内自由摆放并自动记住相对右下角位置（保存于 `%USERPROFILE%\.muse-wallpaper\dock_pos.txt`）；
@@ -43,7 +48,7 @@
 
 **从旧版升级**　先单击人物，在设置面板选择「退出伴侣」。将新版 ZIP 中的文件解压到原安装目录，替换同名文件，然后双击 `MuseWallpaper.exe`。无需卸载，原来的位置和壁纸设置会保留。
 
-1. 从 [Releases](https://github.com/Youzi0821/Muse-Wallpaper/releases/latest) 下载 [Muse-Wallpaper-v1.1.0-win-x64.zip](https://github.com/Youzi0821/Muse-Wallpaper/releases/download/v1.1.0/Muse-Wallpaper-v1.1.0-win-x64.zip)，完整解压到固定目录。
+1. 从 [Releases](https://github.com/Youzi0821/Muse-Wallpaper/releases/latest) 下载 [Muse-Wallpaper-v1.2.0-win-x64.zip](https://github.com/Youzi0821/Muse-Wallpaper/releases/download/v1.2.0/Muse-Wallpaper-v1.2.0-win-x64.zip)，完整解压到固定目录。
 2. 在解压目录打开 PowerShell，运行：
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
@@ -82,7 +87,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 - **本地配置位置**：
   - 启用状态、强度与文字保护选项：`%USERPROFILE%\.muse-wallpaper\enabled.txt`
   - 挂件位置、高度与动画开关：`%USERPROFILE%\.muse-wallpaper\dock_pos.txt`
-  - 上次选择缓存：`%LOCALAPPDATA%\MuseWallpaper\choice.txt`
+  - 画面滤镜、构图、暗化与播放速度参数：`%USERPROFILE%\.muse-wallpaper\options.ini`
+  - 上次选择缓存：`%LOCALAPPDATA%\MuseWallpaper\choice.txt`（及 `options.ini`）
 
 ---
 
@@ -103,7 +109,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 | 文件 | 说明 |
 | :--- | :--- |
 | `Main.cs` | 程序入口、单实例互斥锁、`--silent` 静默模式与自动化/像素测试 |
-| `Panel.xaml` / `Panel.cs` | WPF 壁纸库设置面板、搜索筛选、状态恢复与退出控制 |
+| `Panel.xaml` / `Panel.cs` | WPF 壁纸库与「画面调节」双页签设置面板、搜索筛选、实时调参与退出控制 |
+| `WallOptions.cs` | 滤镜、构图、暗化与播放速度参数模型、边界校验与 `options.ini` 持久化 |
+| `VideoStage.cs` | 内置 GPU 视频播放舞台、HLSL `ps_2_0` 色彩滤镜着色器、高斯模糊与构图变换 |
 | `DesktopExtension.cs` | 隶属于 Muse 主窗口的 Q 版挂件，支持拖动、缩放和保存偏好 |
 | `Mascot.cs` / `Pose.cs` / `HeadPat.cs` | Q 版人物的表情、呼吸和随机动作 |
 | `Library.cs` | Steam 库、创意工坊 `431960` 与 Wallpaper Engine 项目元数据扫描 |

@@ -84,18 +84,35 @@ internal static class Win {
 internal class Player {
  string title,exe;
  readonly Underlay under=new Underlay();
+ VideoStage video;
+ Wall currentWall;
+ WallOptions options=new WallOptions();
+ bool fallbackToExternal;
  bool hasFill;
  int fillTries;
  DateTime fillAt;
  public int Color=-1;
  public bool Protect {set{under.Protect=value;}}
+ public bool UsingVideoStage {get{return video!=null;}}
+ public void ApplyOptions(WallOptions next){
+  options=(next??new WallOptions()).Clone();
+  options.Clamp();
+  if(video!=null){
+   video.ApplyOptions(options);
+   under.SetDarken(0);
+  }else if(Owned(handle)){
+   Win.Opacity(handle,Math.Max(1,100-options.Transparency));
+   under.SetDarken(options.Darken);
+  }
+ }
  public void Suspend(){
   under.Restore();
+  if(video!=null){video.Pause();return;}
   if(handle!=IntPtr.Zero&&Win.IsWindowVisible(handle)&&Owned(handle))Win.ShowWindow(handle,0);
  }
  IntPtr handle;
- public bool Pending {get{return title!=null&&handle==IntPtr.Zero;}}
- public bool Active {get{return title!=null;}}
+ public bool Pending {get{return video==null&&title!=null&&handle==IntPtr.Zero;}}
+ public bool Active {get{return video!=null||title!=null;}}
  DateTime start;
  public static string Arguments(string file,string name,int width,int height){
   if(file.Contains("\"")||name.Contains("\""))throw new ArgumentException();
@@ -113,8 +130,7 @@ internal class Player {
    })){}
   }catch{}
  }
- public void Launch(Wall wall,IntPtr host){
-  if(Active)throw new InvalidOperationException("请等待播放器关闭。");
+ void LaunchExternal(Wall wall,IntPtr host){
   exe=Library.FindPlayer();
   if(exe==null)throw new Exception("请先运行 Wallpaper Engine。");
   if(!File.Exists(wall.Project))throw new Exception("找不到项目，请刷新壁纸库。");
@@ -125,6 +141,21 @@ internal class Player {
    UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(exe)
   })){}
   Track(id,exe);
+ }
+ public void Launch(Wall wall,IntPtr host){
+  if(Active)throw new InvalidOperationException("请等待播放器关闭。");
+  currentWall=wall;
+  if(wall.Kind=="video"&&!String.IsNullOrEmpty(wall.VideoFile)&&File.Exists(wall.VideoFile)&&!fallbackToExternal){
+   try{
+    video=new VideoStage(wall.VideoFile,options,Color>=0?Color:0);
+    under.SetDarken(0);
+    return;
+   }catch{
+    if(video!=null){video.Dispose();video=null;}
+    fallbackToExternal=true;
+   }
+  }
+  LaunchExternal(wall,host);
  }
  internal void Track(string id,string path){
   start=DateTime.UtcNow;title=id;exe=path;
@@ -137,6 +168,24 @@ internal class Player {
  }
  public void Tick(IntPtr host,int strength){
   if(!Active)return;
+  if(video!=null){
+   if(video.IsFailed){
+    under.Restore();
+    video.Dispose();video=null;
+    fallbackToExternal=true;
+    if(currentWall!=null&&host!=IntPtr.Zero&&Library.FindPlayer()!=null){
+     LaunchExternal(currentWall,host);
+     return;
+    }
+    throw new Exception("内置视频解码失败，请运行 Wallpaper Engine 作为后备。");
+   }
+   if(host==IntPtr.Zero||!Win.Visible(host)){Suspend();return;}
+   video.Resume();
+   video.SetBackColor(Color>=0?Color:0);
+   under.SetDarken(0);
+   under.Sync(host,video.Handle,Color,strength);
+   return;
+  }
   if(Pending){
    var h=Win.FindWindow(null,title);
    if(!Owned(h)){
@@ -144,7 +193,7 @@ internal class Player {
     return;
    }
    handle=h;
-   if(!Win.Prepare(h,100))throw new Exception("不能启用鼠标穿透，已停止。");
+   if(!Win.Prepare(h,Math.Max(1,100-options.Transparency)))throw new Exception("不能启用鼠标穿透，已停止。");
    if(hasFill){fillTries=0;fillAt=DateTime.UtcNow.AddMilliseconds(300);}
   }
   if(hasFill&&fillTries<2&&DateTime.UtcNow>=fillAt){
@@ -154,11 +203,14 @@ internal class Player {
   }
   if(Win.FindWindow(null,title)!=handle)throw new Exception("壁纸窗口已关闭。");
   if(host==IntPtr.Zero||!Win.Visible(host)){Suspend();return;}
+  under.SetDarken(options.Darken);
   under.Sync(host,handle,Color,strength);
  }
- public void Strength(int n){if(Owned(handle))under.Strength(n);}
+ public void Strength(int n){if(video!=null||Owned(handle))under.Strength(n);}
  public void Close(){
   under.Restore();
+  if(video!=null){video.Dispose();video=null;}
+  currentWall=null;fallbackToExternal=false;
   if(title==null)return;
   var h=Win.FindWindow(null,title);
   if(Owned(h)){Win.ShowWindow(h,0);Win.PostMessage(h,16,IntPtr.Zero,IntPtr.Zero);}
