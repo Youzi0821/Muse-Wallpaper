@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Globalization;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,7 +15,12 @@ using System.Runtime.InteropServices;
 namespace MuseWall {
 internal sealed class DesktopDock : IDisposable {
  [StructLayout(LayoutKind.Sequential)] struct Pt { public int X,Y; }
- const double DockDipW=96.0, DockDipH=148.0;
+ // The original 96 x 148 dock fits a 192 x 320 image inside 8 DIP of padding.
+ const int MinHeight=48, DefaultHeight=132, MaxHeight=192, Padding=8;
+ int avatarHeight=DefaultHeight;
+ bool animate=true;
+ double DockDipW {get{return Math.Ceiling(avatarHeight*0.6)+2*Padding;}}
+ double DockDipH {get{return avatarHeight+2*Padding;}}
  readonly DispatcherTimer tick=new DispatcherTimer();
  Window dock;
  IntPtr dockHwnd=IntPtr.Zero;
@@ -49,10 +55,14 @@ internal sealed class DesktopDock : IDisposable {
   try{
    if(!File.Exists(posPath))return;
    var parts=File.ReadAllText(posPath).Trim().Split(',');
-   if(parts.Length!=2)return;
+   if(parts.Length<2)return;
+   animate=parts.Length<4||parts[3]!="0";
+   int size;
+   if(parts.Length>=3&&int.TryParse(parts[2],out size)&&size>=MinHeight&&size<=MaxHeight)avatarHeight=size;
    double r,b;
-   if(double.TryParse(parts[0],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out r)&&
-      double.TryParse(parts[1],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out b)){
+   if(double.TryParse(parts[0],NumberStyles.Float,CultureInfo.InvariantCulture,out r)&&
+      double.TryParse(parts[1],NumberStyles.Float,CultureInfo.InvariantCulture,out b)&&
+      r>=0&&b>=0&&!double.IsInfinity(r)&&!double.IsInfinity(b)){
     offR=Math.Max(0,r);offB=Math.Max(0,b);
    }
   }catch{}
@@ -60,10 +70,8 @@ internal sealed class DesktopDock : IDisposable {
  void SavePos(){
   try{
    Directory.CreateDirectory(Data);
-   File.WriteAllText(posPath,
-    offR.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+","+
-    offB.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture));
-  }catch{}
+   File.WriteAllText(posPath,string.Format(CultureInfo.InvariantCulture,"{0:0.###},{1:0.###},{2},{3}",offR,offB,avatarHeight,animate?1:0));
+  }catch(Exception e){Note("save dock: "+e.Message);}
  }
  static BitmapImage LoadChibi(){
   using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("chibi.png")){
@@ -80,6 +88,75 @@ internal sealed class DesktopDock : IDisposable {
  double ScaleOf(IntPtr h){
   try{uint dpi=GetDpiForWindow(h);if(dpi>0)return dpi/96.0;}catch{}
   return 1.0;
+ }
+ void ResizeAvatar(int value,Point? pointer){
+  int next=Math.Max(MinHeight,Math.Min(MaxHeight,value));
+  if(isDown||next==avatarHeight||host==IntPtr.Zero)return;
+  // Keep the same part of the drawing under the pointer during repeated wheel steps.
+  if(pointer.HasValue){
+   double ratio=(double)next/avatarHeight-1;
+   offR=Math.Max(0,offR-(DockDipW-Padding-pointer.Value.X)*ratio);
+   offB=Math.Max(0,offB-(DockDipH-Padding-pointer.Value.Y)*ratio);
+  }
+  avatarHeight=next;
+  Place(false,0,0);
+  SavePos();
+ }
+ void EnableControls(Border container,Mascot img){
+  int remainder=0;
+  container.PreviewMouseWheel+=(s,e)=>{
+   e.Handled=true;
+   if(isDown)return;
+   remainder+=e.Delta;
+   int steps=remainder/120;
+   remainder%=120;
+   if(steps!=0)ResizeAvatar(avatarHeight+steps*8,e.GetPosition(container));
+  };
+  var menu=new ContextMenu();
+  foreach(int preset in new[]{MinHeight,64,80,104,128,DefaultHeight,160,MaxHeight}){
+   int size=preset;
+   var item=new MenuItem{Header=size+" px"+(size==DefaultHeight?"（默认）":""),Tag=size};
+   item.Click+=(s,e)=>{remainder=0;ResizeAvatar(size,null);};
+   menu.Items.Add(item);
+  }
+  var idle=new MenuItem{Header="待机动画",IsCheckable=true,IsChecked=animate};
+  menu.Items.Add(new Separator());
+  menu.Items.Add(idle);
+  container.ContextMenu=menu;
+  Action update=()=>img.Run(animate&&container.IsLoaded&&container.IsVisible&&
+   !container.IsMouseOver&&!container.IsMouseCaptureWithin&&!menu.IsOpen);
+  idle.Click+=(s,e)=>{animate=idle.IsChecked;update();SavePos();};
+  container.Loaded+=(s,e)=>update();
+  container.Unloaded+=(s,e)=>img.Run(false);
+  container.IsVisibleChanged+=(s,e)=>update();
+  container.MouseEnter+=(s,e)=>update();
+  container.MouseLeave+=(s,e)=>update();
+  container.IsMouseCaptureWithinChanged+=(s,e)=>update();
+  menu.Opened+=(s,e)=>{
+   img.Run(false);
+   foreach(var entry in menu.Items){
+    var item=entry as MenuItem;
+    if(item!=null&&item.Tag is int)item.IsChecked=(int)item.Tag==avatarHeight;
+   }
+  };
+  menu.Closed+=(s,e)=>update();
+ }
+ void Place(bool moving,int left,int top){
+  var b=Win.Bounds(host);
+  double scale=ScaleOf(host);
+  int width=Math.Min(b.Width,(int)Math.Round(DockDipW*scale));
+  int height=Math.Min(b.Height,(int)Math.Round(DockDipH*scale));
+  if(width<=0||height<=0)return;
+  int x=Math.Max(b.L,Math.Min(b.R-width,moving?left:b.R-width-(int)Math.Round(offR*scale)));
+  int y=Math.Max(b.T,Math.Min(b.B-height,moving?top:b.B-height-(int)Math.Round(offB*scale)));
+  if(moving){
+   offR=(b.R-x-width)/scale;
+   offB=(b.B-y-height)/scale;
+  }
+  var next=new Win.Rect{L=x,T=y,R=x+width,B=y+height};
+  if((!hasLastPos||!lastPos.Equals(next))&&Win.SetWindowPos(dockHwnd,IntPtr.Zero,x,y,width,height,0x54)){
+   lastPos=next;hasLastPos=true;
+  }
  }
  void Drop(){
   isDown=false;dragging=false;
@@ -103,11 +180,9 @@ internal sealed class DesktopDock : IDisposable {
    UseLayoutRounding=true
   };
   var scaleTx=new ScaleTransform(1.0,1.0);
-  var img=new Image{
-   Source=LoadChibi(),
-   Stretch=Stretch.Uniform,
+  var img=new Mascot(LoadChibi()){
    Cursor=Cursors.Hand,
-   ToolTip="点击打开壁纸设置 · 按住可拖动位置",
+   ToolTip="移到头顶摸摸头 · 单击壁纸设置 · 拖动移动 · 滚轮缩放 · 右键更多",
    RenderTransformOrigin=new Point(0.5,0.5),
    RenderTransform=scaleTx,
    Effect=new DropShadowEffect{Color=Colors.Black,BlurRadius=8,ShadowDepth=2,Opacity=0.34}
@@ -137,17 +212,7 @@ internal sealed class DesktopDock : IDisposable {
     scaleTx.ScaleX=1.05;scaleTx.ScaleY=1.05;
    }
    if(!dragging)return;
-   Win.Rect b=Win.Bounds(host);
-   double scale=ScaleOf(host);
-   int width=(int)Math.Round(DockDipW*scale);
-   int height=(int)Math.Round(DockDipH*scale);
-   int x=Math.Max(b.L,Math.Min(b.R-width,dragWinStartX+dx));
-   int y=Math.Max(b.T,Math.Min(b.B-height,dragWinStartY+dy));
-   lastPos=new Win.Rect{L=x,T=y,R=x+width,B=y+height};
-   hasLastPos=true;
-   offR=Math.Max(0,(b.R-(x+width))/scale);
-   offB=Math.Max(0,(b.B-(y+height))/scale);
-   Win.SetWindowPos(dockHwnd,IntPtr.Zero,x,y,width,height,0x14|0x40);
+   Place(true,dragWinStartX+dx,dragWinStartY+dy);
    e.Handled=true;
   };
   img.PreviewMouseLeftButtonUp+=(s,e)=>{
@@ -170,7 +235,9 @@ internal sealed class DesktopDock : IDisposable {
    scaleTx.ScaleX=1.0;scaleTx.ScaleY=1.0;
    if(wasDrag)SavePos();
   };
-  var container=new Border{Padding=new Thickness(8),Background=Brushes.Transparent,Child=img};
+  var container=new Border{Padding=new Thickness(Padding),Background=Brushes.Transparent,Child=img};
+  EnableControls(container,img);
+  img.EnableHeadPat(container);
   win.Content=container;
   var helper=new WindowInteropHelper(win);
   helper.Owner=owner;
@@ -201,17 +268,7 @@ internal sealed class DesktopDock : IDisposable {
    }
    if(dragging)return;
    if(!dock.IsVisible)dock.Show();
-   Win.Rect b=Win.Bounds(h);
-   double scale=ScaleOf(h);
-   int width=(int)Math.Round(DockDipW*scale);
-   int height=(int)Math.Round(DockDipH*scale);
-   int x=Math.Max(b.L,Math.Min(b.R-width,b.R-(int)Math.Round(offR*scale)-width));
-   int y=Math.Max(b.T,Math.Min(b.B-height,b.B-(int)Math.Round(offB*scale)-height));
-   var next=new Win.Rect{L=x,T=y,R=x+width,B=y+height};
-   if(!hasLastPos||!lastPos.Equals(next)){
-    lastPos=next;hasLastPos=true;
-    Win.SetWindowPos(dockHwnd,IntPtr.Zero,x,y,width,height,0x14|0x40); // SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW
-   }
+   Place(false,0,0);
    panel.ResumeWhenReady();
   }catch(Exception e){Note("attach: "+e.GetType().Name+" "+e.Message);Drop();}
  }

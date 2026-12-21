@@ -62,7 +62,7 @@ class Panel {
   using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Panel.xaml"))window=(Window)XamlReader.Load(s);
   if(integrated){
    window.Title="Muse · 壁纸设置";
-   Find<TextBlock>("Info").Text="关闭面板后静默运行（不占系统托盘），点 Muse 右下角「壁纸」按钮可随时打开。文字保护仅在本机内存中运行，不保存、不上传。";
+   Find<TextBlock>("Info").Text="关闭面板后静默运行（不占系统托盘），单击 Q 版人物打开设置，滚轮缩放，右键选择大小。文字保护仅在本机内存中运行，不保存、不上传。";
   }
   gallery=Find<WrapPanel>("Gallery");
   var slider=Find<Slider>("Strength");
@@ -112,7 +112,7 @@ class Panel {
   var selection=chosen!=null?chosen.Project:saved;
   lib.Refresh();chosen=lib.Items.FirstOrDefault(w=>w.Project==selection);
   if(!lib.Items.Any(w=>w.Source==filter))filter="全部";
-  if(playing==null&&!integrated)Info(lib.Player==null?"请先运行 Wallpaper Engine，再刷新壁纸库。":"关闭面板后静默运行（不占系统托盘），点 Muse 右下角「壁纸」按钮可随时打开。文字保护仅在本机内存中运行，不保存、不上传。");
+  if(playing==null&&!integrated)Info(lib.Player==null?"请先运行 Wallpaper Engine，再刷新壁纸库。":"关闭面板后静默运行（不占系统托盘），单击 Q 版人物打开设置，滚轮缩放，右键选择大小。文字保护仅在本机内存中运行，不保存、不上传。");
   Render();
  }
  void Resize(){

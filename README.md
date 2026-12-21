@@ -2,13 +2,13 @@
 
 为 Windows **Muse 桌面端**（`Facebook.Muse`，WinUI 3 + WebView2）打造的轻量级 **Wallpaper Engine 动态壁纸伴侣**。
 
-不修改 Muse 安装包、不需要开启调试端口，通过 Windows 底层合成将 Wallpaper Engine 动态壁纸铺满在 Muse 窗口下方，并附带一个**无托盘、静默驻留、可自由拖动的 Q 版人物挂件入口**。
+不修改 Muse 安装包、不需要开启调试端口，通过 Windows 底层合成将 Wallpaper Engine 动态壁纸铺满在 Muse 窗口下方，并附带一个**无托盘、静默驻留、可拖动和缩放的 Q 版人物挂件入口**。
 
 <p align="center">
   <img src="assets/chibi.png" width="160" alt="Muse Wallpaper Chibi Mascot" />
 </p>
 
-> An independent Windows desktop wallpaper companion for the Muse desktop app (`Facebook.Muse`) powered by Wallpaper Engine. Preserves the unmodified MSIX app with full-bleed cover scaling, a draggable chibi launcher widget, tray-less silent residency, and optional in-memory text protection with automatic hide-on-scroll.
+> An independent Windows desktop wallpaper companion for the Muse desktop app (`Facebook.Muse`) powered by Wallpaper Engine. Preserves the unmodified MSIX app with full-bleed cover scaling, a draggable, resizable chibi launcher with idle gestures and interactive head pats, tray-less silent residency, and optional in-memory text protection with automatic hide-on-scroll.
 
 ---
 
@@ -17,10 +17,13 @@
 - **零侵入保留原版 Muse**：不修改 `WindowsApps` 签名包，不依赖 CDP / WebView2 调试开关（Muse 官方已禁止 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 等覆写项）。
 - **直连 Wallpaper Engine 壁纸库**：自动读取 Steam 创意工坊 `431960`、本地制作（`myprojects`）及内置项目（`defaultprojects`）中的视频、动态场景（Scene）和网页（Web）壁纸，支持按名称或工坊 ID 搜索。
 - **自动全屏铺满（无黑边）**：自动检测工坊网页壁纸的 `general.properties.fill` 布尔属性，通过 Wallpaper Engine CLI `RAW~({"fill":true})~END` 开启 `cover` 铺满，不改动工坊原文件。
-- **可拖动 Q 版人物挂件**：在 Muse 窗口内显示透明底 Q 版形象（隶属于 Muse 主窗口，不会被 WebView2/WinUI 合成层遮挡）：
+- **可拖动、缩放的 Q 版人物挂件**：在 Muse 窗口内显示透明底 Q 版形象（隶属于 Muse 主窗口，不会被 WebView2/WinUI 合成层遮挡）：
   - **轻点**（移动 `< 5px`）：打开壁纸设置面板；
   - **按住拖动**（移动 `≥ 5px`）：在 Muse 窗口内自由摆放并自动记住相对右下角位置（保存于 `%USERPROFILE%\.muse-wallpaper\dock_pos.txt`）；
-  - 透明区域鼠标穿透，随 Muse 最小化/还原自动显隐。
+  - **在人物上滚动滚轮**，向上放大、向下缩小，每格改变 8 个逻辑像素。人物高度为 48–192，保持原图比例。
+  - **右键单击人物**可选预设大小，选「132 px（默认）」恢复原大小。
+  - **摸摸头**  把鼠标移到头顶，无需按键，人物会轻轻低头、闭眼脸红，飘出爱心。左右来回摸会再次触发，停着不动不会循环。摸头与待机动画开关相互独立。
+  - **待机动画**默认开启。人物会呼吸、眨眼，每隔约 5–8 秒随机挥手、抖耳朵、摆尾巴、晃脚或歪头眨单眼。每轮五个动作各出现一次。鼠标悬停、拖动、打开右键菜单或隐藏 Muse 时，动作会暂停。右键可关闭待机动画，开关状态与位置、大小一起保存。
 - **无系统托盘图标 + 开机静默驻留**：支持 `--silent` 参数后台等待，不占用系统托盘；打开 Muse 即自动挂载挂件并恢复上次壁纸设置；退出入口内置在设置面板右下角（**「退出伴侣」**）。
 - **可选「文字保护」与滚动避让**：通过 `PrintWindow` 在本机内存中逐像素补偿文字与图标（平滑距离渐变 Alpha，侧栏与主背景自然透出壁纸，文字保持 100% 原始亮度）；监听滚轮与大面积帧跳变，**滚动时自动隐藏避让消除重影**，停稳约 `130ms` 后恢复清晰。
 - **资源自动释放**：最小化或隐藏 Muse 立即隐藏壁纸并还原窗口透明度；持续隐藏约 5 秒后自动关闭播放器窗口，还原后自动重建并跟随。
@@ -38,7 +41,9 @@
 
 ## 🚀 快速安装（推荐：Release 预编译包）
 
-1. 前往本仓库 **Releases** 下载 `Muse-Wallpaper-v1.0.0-win-x64.zip` 并解压到固定目录。
+**从旧版升级**　先单击人物，在设置面板选择「退出伴侣」。将新版 ZIP 中的文件解压到原安装目录，替换同名文件，然后双击 `MuseWallpaper.exe`。无需卸载，原来的位置和壁纸设置会保留。
+
+1. 从 [Releases](https://github.com/Youzi0821/Muse-Wallpaper/releases/latest) 下载 [Muse-Wallpaper-v1.1.0-win-x64.zip](https://github.com/Youzi0821/Muse-Wallpaper/releases/download/v1.1.0/Muse-Wallpaper-v1.1.0-win-x64.zip)，完整解压到固定目录。
 2. 在解压目录打开 PowerShell，运行：
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
@@ -76,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 - **无网络监听**：本程序不开放任何本地 HTTP / WebSocket 调试端口，不安装系统服务，不修改系统壁纸或 Muse 客户端文件。
 - **本地配置位置**：
   - 启用状态、强度与文字保护选项：`%USERPROFILE%\.muse-wallpaper\enabled.txt`
-  - 挂件位置偏移：`%USERPROFILE%\.muse-wallpaper\dock_pos.txt`
+  - 挂件位置、高度与动画开关：`%USERPROFILE%\.muse-wallpaper\dock_pos.txt`
   - 上次选择缓存：`%LOCALAPPDATA%\MuseWallpaper\choice.txt`
 
 ---
@@ -99,7 +104,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 | :--- | :--- |
 | `Main.cs` | 程序入口、单实例互斥锁、`--silent` 静默模式与自动化/像素测试 |
 | `Panel.xaml` / `Panel.cs` | WPF 壁纸库设置面板、搜索筛选、状态恢复与退出控制 |
-| `DesktopExtension.cs` | 隶属于 Muse 主窗口的透明可拖动 Q 版挂件与位置持久化 |
+| `DesktopExtension.cs` | 隶属于 Muse 主窗口的 Q 版挂件，支持拖动、缩放和保存偏好 |
+| `Mascot.cs` / `Pose.cs` / `HeadPat.cs` | Q 版人物的表情、呼吸和随机动作 |
 | `Library.cs` | Steam 库、创意工坊 `431960` 与 Wallpaper Engine 项目元数据扫描 |
 | `WindowLink.cs` | `Muse.Root` 主窗口识别、播放器启动、Z 序对齐与 `fill` 自动铺满 |
 | `Underlay.cs` | `WS_EX_LAYERED` 透明底板管理、主背景色识别与状态无损还原 |
