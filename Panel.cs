@@ -20,6 +20,7 @@ class Panel {
  readonly Library lib=new Library();
  readonly Player player=new Player();
  readonly Window window;
+ readonly GalleryMotion motion;
  readonly WrapPanel gallery;
  readonly List<Button> filters=new List<Button>();
  readonly List<Button> fitButtons=new List<Button>();
@@ -31,14 +32,15 @@ class Panel {
  readonly string resumePath=Path.Combine(DesktopDock.Data,"enabled.txt");
  readonly string resumeOptionsPath=Path.Combine(DesktopDock.Data,"options.ini");
  readonly WallOptions opts;
- string filter="创意工坊",saved="";
+ string filter="全部",saved="";
+ readonly Dictionary<Wall,Button> tiles=new Dictionary<Wall,Button>();
  Wall chosen,playing;
  IntPtr host=IntPtr.Zero, sampled=IntPtr.Zero;
  DateTime discover,absent;
  bool quitting,testing,protect,integrated,checkedResume,syncingUi,onTuneTab;
  int strength=21;
 
- static bool CanPlayDirect(Wall w){
+ internal static bool CanPlayDirect(Wall w){
   return w!=null&&w.Kind=="video"&&!String.IsNullOrEmpty(w.VideoFile)&&File.Exists(w.VideoFile);
  }
  public void ResumeWhenReady(){
@@ -67,7 +69,21 @@ class Panel {
  T Find<T>(string name) where T:FrameworkElement{return (T)window.FindName(name);}
  static Brush ColorOf(string color){return (Brush)new BrushConverter().ConvertFromString(color);}
  static string Kind(Wall w){return w.Kind=="scene"?"动态场景":w.Kind=="web"?"网页":"视频";}
- void Info(string value){Find<TextBlock>("Info").Text=value;}
+ void Info(string value){
+  var message=Find<TextBlock>("Info");
+  if(message.Text==value)return;
+  message.Text=value;
+  message.Visibility=String.IsNullOrEmpty(value)?Visibility.Collapsed:Visibility.Visible;
+ }
+ [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+ static extern int DwmSetWindowAttribute(IntPtr hwnd,int key,ref int value,int size);
+ void DarkCaption(){
+  var h=new WindowInteropHelper(window).Handle;
+  int dark=1;
+  if(DwmSetWindowAttribute(h,20,ref dark,4)!=0)DwmSetWindowAttribute(h,19,ref dark,4);
+  int surface=0x191211;
+  DwmSetWindowAttribute(h,35,ref surface,4);
+ }
 
  public Panel(bool test,bool embedded=false){
   integrated=embedded;
@@ -75,10 +91,33 @@ class Panel {
   opts=testing?new WallOptions():(File.Exists(resumeOptionsPath)?WallOptions.LoadFile(resumeOptionsPath):WallOptions.LoadFile(optionsPath));
   player.ApplyOptions(opts);
   using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Panel.xaml"))window=(Window)XamlReader.Load(s);
-  if(integrated){
-   window.Title="Muse · 壁纸设置";
-   Find<TextBlock>("Info").Text="关闭面板后静默运行（不占系统托盘），单击 Q 版人物打开设置，滚轮缩放，右键选择大小。文字保护仅在本机内存中运行，不保存、不上传。";
-  }
+  motion=new GalleryMotion(window);
+  window.IsVisibleChanged+=(s,e)=>{
+   if(window.IsVisible)GalleryMotion.Enter(Find<Grid>("Workspace"),7);
+  };
+  if(integrated)window.Title="Muse · 壁纸设置";
+  window.SourceInitialized+=(s,e)=>DarkCaption();
+  if(!testing)window.Height=Math.Min(window.Height,SystemParameters.WorkArea.Height-12);
+  window.PreviewKeyDown+=(s,e)=>{
+   if(Find<Grid>("Lightbox").IsVisible){
+    if(e.Key==Key.Escape){Preview(false);e.Handled=true;}
+    return;
+   }
+   if(!onTuneTab&&e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){
+    var search=Find<TextBox>("Search");search.Focus();search.SelectAll();e.Handled=true;
+   }
+  };
+  Find<Button>("Next").Click+=(s,e)=>Step(1);
+  Find<Button>("Previous").Click+=(s,e)=>Step(-1);
+  Find<Button>("Expand").Click+=(s,e)=>Preview(true);
+  Find<Button>("CollapsePreview").Click+=(s,e)=>Preview(false);
+  Find<Button>("ClearSearch").Click+=(s,e)=>{var search=Find<TextBox>("Search");search.Clear();search.Focus();};
+  Find<Grid>("GalleryView").SizeChanged+=(s,e)=>{
+   Find<Grid>("Banner").Height=Math.Max(112,Math.Min(245,Math.Round(e.NewSize.Height*.29)));
+  };
+  Find<CheckBox>("Protect").Click+=(s,e)=>{
+   Info(playing!=null&&protect!=(Find<CheckBox>("Protect").IsChecked==true)?"文字保护已更改，点击「应用到 Muse」生效。":"");
+  };
   gallery=Find<WrapPanel>("Gallery");
   var slider=Find<Slider>("Strength");
   if(!testing&&File.Exists(settings)){
@@ -91,7 +130,7 @@ class Panel {
   }
   strength=(int)slider.Value;Find<TextBlock>("Value").Text=strength+"%";
   slider.ValueChanged+=(s,e)=>{strength=(int)e.NewValue;Find<TextBlock>("Value").Text=strength+"%";try{player.Strength(strength);if(playing!=null)Remember();}catch(Exception ex){Stop(ex.Message);}};
-  foreach(var label in new[]{"创意工坊","本地制作","内置","全部"}){
+  foreach(var label in new[]{"全部","创意工坊","本地制作","内置"}){
    var btn=new Button{Tag=label,Padding=new Thickness(11,7,11,7),Margin=new Thickness(0,0,5,0)};
    btn.Click+=(s,e)=>{filter=(string)btn.Tag;Render();};
    filters.Add(btn);Find<StackPanel>("Filters").Children.Add(btn);
@@ -103,7 +142,7 @@ class Panel {
   Find<Button>("Stop").Click+=(s,e)=>Stop("已恢复 Muse 原始外观。");
   Find<Button>("Exit").Click+=(s,e)=>{quitting=true;window.Close();};
   Find<TextBox>("Search").TextChanged+=(s,e)=>Render();
-  Find<ScrollViewer>("Scroll").SizeChanged+=(s,e)=>Resize();
+  Find<ScrollViewer>("Scroll").ScrollChanged+=(s,e)=>{if(e.ViewportWidthChange!=0||e.ViewportHeightChange!=0)Resize();};
   saveTimer.Interval=TimeSpan.FromMilliseconds(200);
   saveTimer.Tick+=(s,e)=>{saveTimer.Stop();SaveOptions();};
   WireOptions();
@@ -127,15 +166,17 @@ class Panel {
  }
 
  void SwitchTab(bool tune){
+  motion.Stop();
   onTuneTab=tune;
   Find<Grid>("GalleryView").Visibility=tune?Visibility.Collapsed:Visibility.Visible;
   Find<ScrollViewer>("TuneView").Visibility=tune?Visibility.Visible:Visibility.Collapsed;
   var bg=Find<Button>("TabGallery");
   var bt=Find<Button>("TabTune");
-  bg.Background=tune?Brushes.Transparent:ColorOf("#5A5FE0");
-  bg.Foreground=ColorOf(tune?"#4B4D61":"#FFFFFF");
-  bt.Background=tune?ColorOf("#5A5FE0"):Brushes.Transparent;
-  bt.Foreground=ColorOf(tune?"#FFFFFF":"#4B4D61");
+  bg.Foreground=ColorOf(tune?"#A2A6BE":"#C9B9FF");
+  bt.Foreground=ColorOf(tune?"#C9B9FF":"#A2A6BE");
+  Find<Border>("GalleryLine").Visibility=tune?Visibility.Hidden:Visibility.Visible;
+  Find<Border>("TuneLine").Visibility=tune?Visibility.Visible:Visibility.Hidden;
+  if(window.IsVisible)GalleryMotion.Enter(Find<FrameworkElement>(tune?"TuneView":"GalleryView"));
   UpdateTuneHint();
  }
 
@@ -145,7 +186,7 @@ class Panel {
   if(target!=null&&!CanPlayDirect(target)){
    hint.Text="当前壁纸为「"+Kind(target)+"」模式（由 Wallpaper Engine 渲染）：壁纸强度、壁纸透明度与暗化实时生效；滤镜、构图与播放速度对视频壁纸实时生效。";
   }else{
-   hint.Text="所有参数实时生效；视频壁纸通过 GPU 着色器支持全部滤镜、构图与播放速度调节，双击任意参数名称可单独复位。";
+   hint.Text="视频壁纸支持实时调节，双击参数名称可单独复位。";
   }
  }
 
@@ -241,17 +282,17 @@ class Panel {
 
   foreach(var b in fitButtons){
    bool on=String.Equals((string)b.Tag,opts.Fit,StringComparison.OrdinalIgnoreCase);
-   b.Background=ColorOf(on?"#EEF0FF":"#F4F5FA");
-   b.BorderBrush=ColorOf(on?"#5A5FE0":"#DFE1EE");
-   b.Foreground=ColorOf(on?"#4449C7":"#4B4D61");
+   b.Background=ColorOf(on?"#38304F":"#242633");
+   b.BorderBrush=ColorOf(on?"#BAA7FF":"#393B49");
+   b.Foreground=ColorOf(on?"#D6CBFF":"#C5C8DD");
    b.FontWeight=on?FontWeights.SemiBold:FontWeights.Normal;
   }
   int spPct=(int)Math.Round(opts.Speed*100.0);
   foreach(var b in speedButtons){
    int tagPct;
    bool on=Int32.TryParse(Convert.ToString(b.Tag),out tagPct)&&tagPct==spPct;
-   b.Background=ColorOf(on?"#5A5FE0":"#F1F2F9");
-   b.Foreground=ColorOf(on?"#FFFFFF":"#52556B");
+   b.Background=ColorOf(on?"#BAA7FF":"#2C2E3D");
+   b.Foreground=ColorOf(on?"#211C37":"#C5C7D8");
   }
  }
 
@@ -275,70 +316,165 @@ class Panel {
  }
  void Reload(){
   var selection=chosen!=null?chosen.Project:saved;
-  lib.Refresh();chosen=lib.Items.FirstOrDefault(w=>w.Project==selection);
+  tiles.Clear();
+  lib.Refresh();
+  chosen=lib.Items.FirstOrDefault(w=>w.Project==selection);
   if(!lib.Items.Any(w=>w.Source==filter))filter="全部";
-  if(playing==null&&!integrated)Info(lib.Player==null?"提示：视频壁纸支持内置 GPU 直接播放；动态场景/网页壁纸需运行 Wallpaper Engine。":"关闭面板后静默运行（不占系统托盘），单击 Q 版人物打开设置，滚轮缩放，右键选择大小。文字保护仅在本机内存中运行，不保存、不上传。");
+  if(playing==null)Info("");
   Render();
  }
  void Resize(){
-  var available=Find<ScrollViewer>("Scroll").ActualWidth-22;
-  int cols=Math.Max(2,(int)(available/245));
-  gallery.ItemWidth=Math.Max(200,Math.Floor(available/cols));
-  gallery.ItemHeight=Math.Round((gallery.ItemWidth-18)*0.52)+78;
+  var scroll=Find<ScrollViewer>("Scroll");
+  var available=Math.Max(1,scroll.ViewportWidth-1);
+  int cols=Math.Max(2,(int)(available/240));
+  gallery.ItemWidth=Math.Max(180,Math.Floor(available/cols));
+  double normal=Math.Round((gallery.ItemWidth-12)*.54)+12;
+  double half=Math.Floor((scroll.ViewportHeight-7)/2);
+  gallery.ItemHeight=half>=normal*.82&&half<=normal*1.18?half:normal;
  }
- void Select(Wall w){
-  chosen=w;
-  Find<TextBlock>("Selected").Text=w==null?"选择一张壁纸":w.Title;
-  Find<Button>("Apply").IsEnabled=w!=null&&!player.Pending;
+ static BitmapImage Picture(Wall wall,int width){
+  if(wall==null||wall.Preview==null)return null;
+  try{
+   var pic=new BitmapImage();
+   pic.BeginInit();pic.CacheOption=BitmapCacheOption.OnLoad;
+   pic.DecodePixelWidth=width;pic.UriSource=new Uri(wall.Preview);
+   pic.EndInit();pic.Freeze();return pic;
+  }catch{return null;}
+ }
+ // Leave more of the upper portion in view when fitting square artwork to wide slots.
+ static ImageBrush Cover(BitmapImage picture,bool wide){
+  double top=wide?(picture.PixelHeight>=picture.PixelWidth ? .17 : .075):.085;
+  return new ImageBrush(picture){Stretch=Stretch.UniformToFill,AlignmentY=AlignmentY.Top,
+   ViewboxUnits=BrushMappingMode.RelativeToBoundingBox,Viewbox=new Rect(0,top,1,1-top)};
+ }
+ static string Id(Wall w){return Path.GetFileName(Path.GetDirectoryName(w.Project));}
+ bool Current(Wall w){return w!=null&&playing!=null&&w.Project==playing.Project;}
+ void UpdateSelection(){
+  bool current=Current(chosen);
+  var activeName=Find<TextBlock>("ActiveName");
+  activeName.Visibility=playing!=null&&!current?Visibility.Visible:Visibility.Collapsed;
+  activeName.ToolTip=activeName.Text=playing==null?"":playing.Title;
+  var status=Find<TextBlock>("SelectionState");
+  status.Text=current?"正在使用":chosen==null?"壁纸预览":"已选中 · 尚未应用";
+  status.Foreground=ColorOf(current?"#95E8CF":"#D7CCFF");
+  var mark=Find<System.Windows.Shapes.Path>("Mark");
+  mark.Fill=status.Foreground;
+  mark.Data=Geometry.Parse(current?"M0 5H2V13H0Z M4 0H6V13H4Z M8 3H10V13H8Z M12 7H14V13H12Z":"M7 0 Q8 6 14 7 Q8 8 7 14 Q6 8 0 7 Q6 6 7 0Z");
+  Find<Button>("Apply").IsEnabled=chosen!=null&&!player.Pending;
+  int count=gallery.Children.Count;
+  Find<Button>("Previous").IsEnabled=Find<Button>("Next").IsEnabled=count>1||(count==1&&((Button)gallery.Children[0]).Tag!=chosen);
   foreach(Button card in gallery.Children){
-   var bd=(Border)card.Content;
-   bd.BorderBrush=ColorOf(card.Tag==chosen?"#5A5FE0":"#E1E2EC");
-   bd.Background=ColorOf(card.Tag==chosen?"#EEF0FF":"#FFFFFF");
+   var frame=(Border)card.Content;
+   bool selected=card.Tag==chosen;
+   frame.BorderBrush=selected?ColorOf("#C6B2FF"):Brushes.Transparent;
+   var badge=(Border)frame.Tag;
+   bool active=Current((Wall)card.Tag);
+   badge.Visibility=active||selected?Visibility.Visible:Visibility.Collapsed;
+   badge.Background=ColorOf(active?"#BEF8E3":"#D1C1FF");
+   ((TextBlock)badge.Child).Text=active?"使用中":"已选中";
   }
   UpdateTuneHint();
  }
+ void Select(Wall w){
+  chosen=w;
+  var title=Find<TextBlock>("Selected");
+  title.ToolTip=title.Text=w==null?"选择一张壁纸":w.Title;
+  Find<TextBlock>("Detail").Text=w==null?"从下方图库中挑选":Kind(w)+"   /   "+w.Source+(w.Source=="创意工坊"?"   ·   "+Id(w):"");
+  var hero=Find<Border>("Hero");
+  if(hero.Tag!=w){
+   hero.Tag=w;
+   var photo=Picture(w,1080);
+   hero.Background=photo==null?null:Cover(photo,true);
+   if(window.IsVisible&&photo!=null){
+    GalleryMotion.Enter(hero,0);
+    GalleryMotion.Enter((StackPanel)title.Parent,7);
+   }
+  }
+  Find<Button>("Expand").IsEnabled=hero.Background!=null||CanPlayDirect(w);
+  UpdateSelection();
+ }
+ void Step(int direction){
+  int n=gallery.Children.Count;
+  if(n==0)return;
+  int at=-1;
+  for(int i=0;i<n;i++)if(((Button)gallery.Children[i]).Tag==chosen){at=i;break;}
+  int next=at<0?(direction>0?0:n-1):(at+direction+n)%n;
+  var target=(Button)gallery.Children[next];
+  Select((Wall)target.Tag);
+  target.BringIntoView();
+ }
+ void Preview(bool show){
+  motion.Stop();
+  var image=Find<Image>("FullImage");
+  image.Source=show?Picture(chosen,1920):null;
+  var overlay=Find<Grid>("Lightbox");
+  overlay.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+  Find<Grid>("Workspace").IsEnabled=!show;
+  if(show){
+   GalleryMotion.Enter(overlay,0);
+   motion.Expand(chosen);
+   Find<Button>("CollapsePreview").Focus();
+  }
+  else Find<Button>("Expand").Focus();
+ }
+ Button Tile(Wall w){
+  var picture=Picture(w,480);
+  var tile=new Grid();
+  var photo=new Border{CornerRadius=new CornerRadius(11),Background=ColorOf("#303047")};
+  if(picture!=null)photo.Background=Cover(picture,false);
+  else photo.Child=new TextBlock{Text="暂无预览",Foreground=ColorOf("#B6B9D3"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+  RenderOptions.SetBitmapScalingMode(photo,BitmapScalingMode.HighQuality);
+  tile.Children.Add(photo);
+  var shade=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+  shade.GradientStops.Add(new GradientStop(Color.FromArgb(0,10,9,22),.38));
+  shade.GradientStops.Add(new GradientStop(Color.FromArgb(135,10,9,22),.72));
+  shade.GradientStops.Add(new GradientStop(Color.FromArgb(243,10,9,22),1));
+  tile.Children.Add(new Border{CornerRadius=new CornerRadius(11),Background=shade,BorderThickness=new Thickness(1),BorderBrush=ColorOf("#22FFFFFF")});
+  var text=new StackPanel{VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(14,0,14,11)};
+  text.Children.Add(new TextBlock{Text=w.Title,FontSize=14,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis});
+  text.Children.Add(new TextBlock{Text=Kind(w)+"  ·  "+(w.Source=="创意工坊"?Id(w):w.Source),FontSize=11.5,Foreground=ColorOf("#D7D8E7"),Margin=new Thickness(0,3,0,0)});
+  tile.Children.Add(text);
+  var badge=new Border{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(10),Padding=new Thickness(8,3,8,3),CornerRadius=new CornerRadius(6),
+   Child=new TextBlock{FontSize=11,FontWeight=FontWeights.SemiBold,Foreground=ColorOf("#201F32")}};
+  tile.Children.Add(badge);
+  var frame=new Border{Child=tile,Tag=badge,CornerRadius=new CornerRadius(12),BorderThickness=new Thickness(2)};
+  var card=new Button{Tag=w,Content=frame,ToolTip=w.Title,Style=(Style)window.Resources["Tile"]};
+  System.Windows.Automation.AutomationProperties.SetName(card,w.Title);
+  card.Click+=(s,e)=>Select(w);
+  motion.Attach(card,tile,w);
+  return card;
+ }
  void Render(){
+  motion.Stop();
   var q=Find<TextBox>("Search").Text.Trim();
   Find<TextBlock>("Hint").Visibility=q==""?Visibility.Visible:Visibility.Collapsed;
+  Find<Button>("ClearSearch").Visibility=q==""?Visibility.Collapsed:Visibility.Visible;
   foreach(var b in filters){
    var label=(string)b.Tag;
    b.Content=label+"  "+lib.Items.Count(w=>label=="全部"||w.Source==label);
-   b.Foreground=ColorOf(filter==label?"#FFFFFF":"#605C56");
-   b.Background=ColorOf(filter==label?"#36342F":"#F7F6F2");
+   b.Foreground=ColorOf(filter==label?"#D5CAFF":"#AAACC1");
+   b.Background=ColorOf(filter==label?"#322D4A":"Transparent");
+   b.FontWeight=filter==label?FontWeights.SemiBold:FontWeights.Normal;
   }
   gallery.Children.Clear();
   foreach(Wall w in lib.Items){
    if(filter!="全部"&&w.Source!=filter)continue;
-   var id=Path.GetFileName(Path.GetDirectoryName(w.Project));
-   if((w.Title+" "+id).IndexOf(q,StringComparison.OrdinalIgnoreCase)<0)continue;
-   var grid=new Grid();
-   grid.RowDefinitions.Add(new RowDefinition());
-   grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(59)});
-   var photo=new Border{Background=ColorOf("#DDD7CC"),CornerRadius=new CornerRadius(8,8,0,0)};
-   if(w.Preview!=null)try{
-    var pic=new BitmapImage();pic.BeginInit();pic.CacheOption=BitmapCacheOption.OnLoad;
-    pic.DecodePixelWidth=430;pic.UriSource=new Uri(w.Preview);pic.EndInit();pic.Freeze();
-    photo.Background=new ImageBrush(pic){Stretch=Stretch.UniformToFill};
-   }catch{}
-   grid.Children.Add(photo);
-   var text=new StackPanel{Margin=new Thickness(12,7,12,5)};
-   Grid.SetRow(text,1);grid.Children.Add(text);
-   text.Children.Add(new TextBlock{Text=w.Title,FontSize=13,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
-   text.Children.Add(new TextBlock{Text=Kind(w)+"   ·   "+(w.Source=="创意工坊"?id:w.Source),FontSize=11,Foreground=ColorOf("#82776C"),Margin=new Thickness(0,4,0,0)});
-   var border=new Border{Child=grid,CornerRadius=new CornerRadius(10),BorderThickness=new Thickness(2)};
-   var card=new Button{Tag=w,Content=border,ToolTip=w.Title,Padding=new Thickness(0),Margin=new Thickness(6),Background=Brushes.Transparent};
-   card.SizeChanged+=(s,e)=>{border.Width=Math.Max(1,e.NewSize.Width);border.Height=Math.Max(1,e.NewSize.Height);};
-   card.Click+=(s,e)=>Select(w);
+   if((w.Title+" "+Id(w)).IndexOf(q,StringComparison.OrdinalIgnoreCase)<0)continue;
+   Button card;
+   if(!tiles.TryGetValue(w,out card))tiles[w]=card=Tile(w);
    gallery.Children.Add(card);
+   if(window.IsVisible&&gallery.Children.Count<=9)
+    GalleryMotion.Enter(card,12,(gallery.Children.Count-1)*22);
   }
   var empty=Find<TextBlock>("Empty");
   empty.Visibility=gallery.Children.Count==0?Visibility.Visible:Visibility.Collapsed;
-  empty.Text=lib.Items.Count==0?"没有找到壁纸，请检查 Steam 库后刷新。":"没有匹配的壁纸";
-  Select(chosen);Resize();Find<ScrollViewer>("Scroll").ScrollToTop();
+  empty.Text=lib.Items.Count==0?"未找到壁纸，请检查 Steam 库后刷新。":"没有匹配的壁纸，试试其他分类或关键词";
+  Select(chosen??(gallery.Children.Count==0?null:(Wall)((Button)gallery.Children[0]).Tag));
+  Resize();Find<ScrollViewer>("Scroll").ScrollToTop();
  }
  // Command-line launch is limited to the previously selected Steam project.
  public void ApplySaved(string workshopId){
-  if(chosen==null||chosen.Source!="创意工坊"||!workshopId.All(Char.IsDigit)||
+  if(chosen==null||chosen.Project!=saved||chosen.Source!="创意工坊"||!workshopId.All(Char.IsDigit)||
      Path.GetFileName(Path.GetDirectoryName(chosen.Project))!=workshopId){
    Info("工坊 ID 与上次选择不匹配，请手动选择。");return;
   }
@@ -353,7 +489,8 @@ class Panel {
   player.ApplyOptions(opts);
   discover=DateTime.MinValue;absent=DateTime.UtcNow;
   Find<Button>("Stop").IsEnabled=true;
-  UpdateTuneHint();
+  Find<TextBlock>("State").Text="正在加载";
+  Info("");UpdateSelection();
   timer.Start();
   if(!onTuneTab&&Win.Muse()!=IntPtr.Zero)window.Hide();
   Tick();
@@ -363,7 +500,8 @@ class Panel {
   checkedResume=true;Remember();
   Find<TextBlock>("State").Text="未启用";Find<Button>("Stop").IsEnabled=false;
   Find<Button>("Apply").IsEnabled=chosen!=null;Info(message);
-  UpdateTuneHint();
+  Find<System.Windows.Shapes.Ellipse>("Signal").Fill=ColorOf("#9396AF");
+  UpdateSelection();
   if(!window.IsVisible||window.WindowState==WindowState.Minimized)Show();
  }
  void Tick(){
@@ -389,20 +527,22 @@ class Panel {
    if(host==IntPtr.Zero){
     if(player.Active)player.Tick(IntPtr.Zero,strength);
     if((now-absent).TotalSeconds>5&&player.Active&&!player.Pending)player.Close();
-    state.Text="等待 Muse";Info("请打开或还原 Muse 主窗口，壁纸会自动跟随。");
+    state.Text="等待 Muse";
    }else{
     absent=now;
     if(!player.Active)player.Launch(playing,host);
     player.Tick(host,strength);
-    if(!player.Pending&&!state.Text.StartsWith("底层"))Remember();
-    state.Text=player.Pending?"正在加载":(protect?"底层 · 文字保护":(player.UsingVideoStage?"底层 · GPU视频":"底层 · 标准"));
-    Info("当前："+playing.Title+"   ·   切到「画面调节」可实时调节滤镜、构图、暗化与播放速度。");
+    if(!player.Pending&&(state.Text=="等待 Muse"||state.Text=="未启用"||state.Text=="正在加载"||state.Text=="识别底色")){Remember();if(state.Text=="识别底色")Info("");}
+    state.Text=player.Pending?"正在加载":(protect?"文字保护":(player.UsingVideoStage?"GPU 视频":"标准模式"));
    }
+   var indicator=Find<System.Windows.Shapes.Ellipse>("Signal");
+   indicator.Fill=host!=IntPtr.Zero&&!player.Pending?Brushes.Aquamarine:Brushes.LightSlateGray;
    Find<Button>("Apply").IsEnabled=chosen!=null&&!player.Pending;
    timer.Interval=TimeSpan.FromMilliseconds(player.Pending?25:host==IntPtr.Zero?350:protect?35:55);
   }catch(Exception ex){Stop(ex.Message);}
  }
  public void Release(){
+  motion.Stop();
   quitting=true;saveTimer.Stop();SaveOptions();timer.Stop();player.Close();
  }
  public void ShowTuneForTest(){SwitchTab(true);}
@@ -410,7 +550,23 @@ class Panel {
   if(lib.Items.Count==0||gallery.Children.Count==0)throw new Exception("No items");
   var one=(Button)gallery.Children[0];one.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
   if(chosen==null||player.Active||playing!=null)throw new Exception("Selection");
-  File.AppendAllText("checks.txt",String.Format("Library {0}, workshop {1}, thumbnails {2}\n",lib.Items.Count,gallery.Children.Count,lib.Items.Count(w=>w.Preview!=null)));
+  File.AppendAllText("checks.txt",String.Format("Library {0}, workshop {1}, thumbnails {2}\n",lib.Items.Count,lib.Items.Count(w=>w.Source=="创意工坊"),lib.Items.Count(w=>w.Preview!=null)));
+  if(gallery.Children.Count>1){
+   Step(-1);
+   if(chosen!=((Button)gallery.Children[gallery.Children.Count-1]).Tag)throw new Exception("Previous preview");
+   Step(1);
+   if(chosen!=one.Tag||playing!=null||player.Active)throw new Exception("Next preview");
+  }
+  if(Find<Button>("Expand").IsEnabled){
+   Preview(true);
+   if(Find<Image>("FullImage").Source==null||Find<Grid>("Workspace").IsEnabled)throw new Exception("Large preview");
+   Preview(false);
+  }
+  Find<TextBox>("Search").Text=Guid.NewGuid().ToString();
+  if(gallery.Children.Count!=0||Find<Button>("Next").IsEnabled)throw new Exception("Empty gallery");
+  Find<Button>("ClearSearch").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+  if(gallery.Children.Count!=lib.Items.Count||chosen!=one.Tag)throw new Exception("Clear search");
+  File.AppendAllText("checks.txt","PASS preview navigation, selection, empty results and clear search\n");
   var firstWs=lib.Items.FirstOrDefault(w=>w.Source=="创意工坊");
   if(firstWs!=null){
    var wsId=Path.GetFileName(Path.GetDirectoryName(firstWs.Project));

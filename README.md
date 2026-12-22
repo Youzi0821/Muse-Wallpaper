@@ -8,7 +8,7 @@
   <img src="assets/chibi.png" width="160" alt="Muse Wallpaper Chibi Mascot" />
 </p>
 
-> An independent Windows desktop wallpaper companion for the Muse desktop app (`Facebook.Muse`) powered by Wallpaper Engine. Preserves the unmodified MSIX app with a GPU-accelerated video stage (live blur/brightness/contrast/saturation, framing, darken scrim, and 0.25x–2.00x playback speed), a draggable, resizable chibi launcher with idle gestures and interactive head pats, tray-less silent residency, and optional in-memory text protection with automatic hide-on-scroll.
+> An independent Windows desktop wallpaper companion for the Muse desktop app (`Facebook.Muse`) powered by Wallpaper Engine. Preserves the unmodified MSIX app with a GPU-accelerated video stage (live blur/brightness/contrast/saturation, framing, darken scrim, and 0.25x–2.00x playback speed), a draggable, resizable chibi launcher with idle gestures, interactive head pats and customizable timed speech bubbles, tray-less silent residency, and optional in-memory text protection with automatic hide-on-scroll.
 
 ---
 
@@ -27,9 +27,11 @@
   - **按住拖动**（移动 `≥ 5px`）：在 Muse 窗口内自由摆放并自动记住相对右下角位置（保存于 `%USERPROFILE%\.muse-wallpaper\dock_pos.txt`）；
   - **在人物上滚动滚轮**，向上放大、向下缩小，每格改变 8 个逻辑像素。人物高度为 48–192，保持原图比例。
   - **右键单击人物**可选预设大小，选「132 px（默认）」恢复原大小。
+  - **动态预览**  鼠标在视频壁纸卡片上停留约 0.3 秒即可静音循环预览，移开、切换页签或隐藏窗口即停止。点击卡片选中后可用顶部大图右下角的放大按钮查看完整视频，按 Esc 返回。动态场景、网页和无法解码的视频使用封面图。预览不会更改当前壁纸。
+  - **自动语录**  启动后小人首次空闲约 5 秒时会说一句，随后默认每 5 分钟显示一次，每次约 5 秒。气泡可穿透点击，拖动、缩放或隐藏 Muse 时收起。右键「换一句语录」可随时查看，取消勾选「自动语录」可停止定时显示。右键「语录设置…」可选 1、5、15 分钟，或自定 10 秒至 24 小时的间隔。可以逐行编辑语录（每句最多 48 字），恢复内置语录后点「保存」生效。每轮随机打乱，配置只保存在本机 `%USERPROFILE%\.muse-wallpaper\quotes.txt`，无需联网或读取聊天内容。
   - **摸摸头**  把鼠标移到头顶，无需按键，人物会轻轻低头、闭眼脸红，飘出爱心。左右来回摸会再次触发，停着不动不会循环。摸头与待机动画开关相互独立。
   - **待机动画**默认开启。人物会呼吸、眨眼，每隔约 5–8 秒随机挥手、抖耳朵、摆尾巴、晃脚或歪头眨单眼。每轮五个动作各出现一次。鼠标悬停、拖动、打开右键菜单或隐藏 Muse 时，动作会暂停。右键可关闭待机动画，开关状态与位置、大小一起保存。
-- **无系统托盘图标 + 开机静默驻留**：支持 `--silent` 参数后台等待，不占用系统托盘；打开 Muse 即自动挂载挂件并恢复上次壁纸设置；退出入口内置在设置面板右下角（**「退出伴侣」**）。
+- **无系统托盘图标 + 开机静默驻留**：支持 `--silent` 参数后台等待，不占用系统托盘；打开 Muse 即自动挂载挂件并恢复上次壁纸设置；点击设置面板右上角的电源按钮可**退出伴侣**。
 - **可选「文字保护」与滚动避让**：通过 `PrintWindow` 在本机内存中逐像素补偿文字与图标（平滑距离渐变 Alpha，侧栏与主背景自然透出壁纸，文字保持 100% 原始亮度）；监听滚轮与大面积帧跳变，**滚动时自动隐藏避让消除重影**，停稳约 `130ms` 后恢复清晰。
 - **资源自动释放**：最小化或隐藏 Muse 立即隐藏壁纸并还原窗口透明度；持续隐藏约 5 秒后自动关闭播放器窗口，还原后自动重建并跟随。
 
@@ -48,7 +50,7 @@
 
 **从旧版升级**　先单击人物，在设置面板选择「退出伴侣」。将新版 ZIP 中的文件解压到原安装目录，替换同名文件，然后双击 `MuseWallpaper.exe`。无需卸载，原来的位置和壁纸设置会保留。
 
-1. 从 [Releases](https://github.com/Youzi0821/Muse-Wallpaper/releases/latest) 下载 [Muse-Wallpaper-v1.2.0-win-x64.zip](https://github.com/Youzi0821/Muse-Wallpaper/releases/download/v1.2.0/Muse-Wallpaper-v1.2.0-win-x64.zip)，完整解压到固定目录。
+1. 从 [Releases](https://github.com/Youzi0821/Muse-Wallpaper/releases/latest) 下载 [Muse-Wallpaper-v1.3.0-win-x64.zip](https://github.com/Youzi0821/Muse-Wallpaper/releases/download/v1.3.0/Muse-Wallpaper-v1.3.0-win-x64.zip)，完整解压到固定目录。
 2. 在解压目录打开 PowerShell，运行：
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
@@ -72,7 +74,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 `build.ps1` 会：
 1. 生成应用图标 `MuseWall.ico`（若不存在）；
-2. 编译内嵌 `Panel.xaml` 与 `assets\chibi.png` 的单文件 `MuseWallpaper.exe`；
+2. 编译内嵌 `Panel.xaml`、`Quotes.xaml` 与 `assets\chibi.png` 的单文件 `MuseWallpaper.exe`；
 3. 自动运行模拟窗口与像素保护测试（结果输出至 `checks.txt` 与 `panel-test.png`）。
 
 > 若 `MuseWallpaper.exe` 正在运行，重新编译前请先在设置面板点击 **「退出伴侣」**。
@@ -95,7 +97,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ## 🧹 停用与卸载
 
 - **临时停用壁纸**：点击 Q 版挂件 → **「恢复默认」**（停止播放并还原 Muse 原始外观）。
-- **彻底退出后台**：点击 Q 版挂件 → **「退出伴侣」**。
+- **彻底退出后台**：点击 Q 版挂件 → 设置面板右上角的电源按钮 **「退出伴侣」**。
 - **一键卸载**（清理后台进程、开机自启、桌面快捷方式与本地配置）：
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1
@@ -113,6 +115,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 | `WallOptions.cs` | 滤镜、构图、暗化与播放速度参数模型、边界校验与 `options.ini` 持久化 |
 | `VideoStage.cs` | 内置 GPU 视频播放舞台、HLSL `ps_2_0` 色彩滤镜着色器、高斯模糊与构图变换 |
 | `DesktopExtension.cs` | 隶属于 Muse 主窗口的 Q 版挂件，支持拖动、缩放和保存偏好 |
+| `Quotes.cs` / `Quotes.xaml` / `QuoteBubble.cs` | 语录设置、定时抽取与鼠标穿透气泡 |
 | `Mascot.cs` / `Pose.cs` / `HeadPat.cs` | Q 版人物的表情、呼吸和随机动作 |
 | `Library.cs` | Steam 库、创意工坊 `431960` 与 Wallpaper Engine 项目元数据扫描 |
 | `WindowLink.cs` | `Muse.Root` 主窗口识别、播放器启动、Z 序对齐与 `fill` 自动铺满 |

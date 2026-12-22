@@ -33,6 +33,12 @@ internal sealed class DesktopDock : IDisposable {
  double offR=14.0,offB=10.0;
  readonly Panel panel;
  readonly string posPath;
+ readonly string quotePath=Path.Combine(Data,"quotes.txt");
+ readonly Quotes quotes;
+ readonly QuoteClock clock=new QuoteClock();
+ readonly System.Diagnostics.Stopwatch elapsed=System.Diagnostics.Stopwatch.StartNew();
+ QuoteBubble bubble;
+ bool editing,sayNow;
  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
  [DllImport("user32.dll")] static extern bool GetCursorPos(out Pt p);
@@ -45,6 +51,7 @@ internal sealed class DesktopDock : IDisposable {
  }
  public DesktopDock(Panel p){
   panel=p;
+  quotes=Quotes.Load(quotePath);
   posPath=Path.Combine(Data,"dock_pos.txt");
   LoadPos();
   tick.Interval=TimeSpan.FromMilliseconds(180);
@@ -102,11 +109,66 @@ internal sealed class DesktopDock : IDisposable {
   Place(false,0,0);
   SavePos();
  }
+ void PauseQuotes(){
+  clock.Pause();
+  sayNow=false;
+  if(bubble!=null)bubble.Hide();
+ }
+ void UpdateQuotes(){
+  var container=(Border)dock.Content;
+  if(!hasLastPos||editing||isDown){
+   PauseQuotes();return;
+  }
+  if(container.ContextMenu.IsOpen)return;
+  bool idle=!container.IsMouseOver&&(panel==null||!panel.Window.IsVisible);
+  bool speak=clock.Tick(elapsed.Elapsed.TotalSeconds,quotes,idle,sayNow);
+  sayNow=false;
+  try{
+   if(speak){
+    if(bubble==null)bubble=new QuoteBubble(dockHwnd);
+    bubble.Show(quotes.Next());
+   }
+   if(bubble==null)return;
+   if(clock.Showing)bubble.Place(Win.Bounds(host),lastPos,ScaleOf(host));
+   else bubble.Hide();
+  }catch(Exception ex){Note("quote: "+ex.Message);PauseQuotes();}
+ }
+ void QuoteMenu(ContextMenu menu){
+  var next=new MenuItem{Header="换一句语录"};
+  var auto=new MenuItem{Header="自动语录",IsCheckable=true,IsChecked=quotes.Enabled};
+  var settings=new MenuItem{Header="语录设置…"};
+  next.Click+=(s,e)=>{sayNow=true;};
+  auto.Click+=(s,e)=>{
+   quotes.Enabled=auto.IsChecked;
+   try{quotes.Save(quotePath);}
+   catch(Exception){
+    quotes.Enabled=!auto.IsChecked;
+    auto.IsChecked=quotes.Enabled;
+    MessageBox.Show("无法保存语录开关，请检查配置目录的写入权限。","Muse 壁纸伴侣");
+    return;
+   }
+   if(quotes.Enabled)sayNow=true;
+   else PauseQuotes();
+  };
+  settings.Click+=(s,e)=>{
+   editing=true;
+   try{
+    var dialog=quotes.Editor(quotePath);
+    new WindowInteropHelper(dialog){Owner=host};
+    if(dialog.ShowDialog()==true){
+     auto.IsChecked=quotes.Enabled;
+     sayNow=quotes.Enabled;
+    }
+   }finally{editing=false;}
+  };
+  menu.Items.Add(next);menu.Items.Add(auto);menu.Items.Add(settings);
+ }
  void EnableControls(Border container,Mascot img){
   int remainder=0;
   container.PreviewMouseWheel+=(s,e)=>{
    e.Handled=true;
    if(isDown)return;
+   PauseQuotes();
    remainder+=e.Delta;
    int steps=remainder/120;
    remainder%=120;
@@ -121,6 +183,7 @@ internal sealed class DesktopDock : IDisposable {
   }
   var idle=new MenuItem{Header="待机动画",IsCheckable=true,IsChecked=animate};
   menu.Items.Add(new Separator());
+  QuoteMenu(menu);
   menu.Items.Add(idle);
   container.ContextMenu=menu;
   Action update=()=>img.Run(animate&&container.IsLoaded&&container.IsVisible&&
@@ -133,6 +196,7 @@ internal sealed class DesktopDock : IDisposable {
   container.MouseLeave+=(s,e)=>update();
   container.IsMouseCaptureWithinChanged+=(s,e)=>update();
   menu.Opened+=(s,e)=>{
+   PauseQuotes();
    img.Run(false);
    foreach(var entry in menu.Items){
     var item=entry as MenuItem;
@@ -159,6 +223,8 @@ internal sealed class DesktopDock : IDisposable {
   }
  }
  void Drop(){
+  PauseQuotes();
+  if(bubble!=null){bubble.Dispose();bubble=null;}
   isDown=false;dragging=false;
   if(dock!=null){
    try{dock.Close();}catch{}
@@ -191,6 +257,7 @@ internal sealed class DesktopDock : IDisposable {
   img.MouseEnter+=(s,e)=>{if(!dragging){scaleTx.ScaleX=1.04;scaleTx.ScaleY=1.04;}};
   img.MouseLeave+=(s,e)=>{if(!dragging){scaleTx.ScaleX=1.0;scaleTx.ScaleY=1.0;}};
   img.PreviewMouseLeftButtonDown+=(s,e)=>{
+   PauseQuotes();
    Pt cur;
    if(!GetCursorPos(out cur))return;
    dragCursorStart=cur;
@@ -254,6 +321,7 @@ internal sealed class DesktopDock : IDisposable {
   try{
    var h=Win.Muse();
    if(h==IntPtr.Zero){
+    PauseQuotes();
     if(host!=IntPtr.Zero){
      if(!IsWindow(host))Drop();
      else if(dock!=null&&dock.IsVisible)dock.Hide();
@@ -269,10 +337,12 @@ internal sealed class DesktopDock : IDisposable {
    if(dragging)return;
    if(!dock.IsVisible)dock.Show();
    Place(false,0,0);
+   UpdateQuotes();
    panel.ResumeWhenReady();
   }catch(Exception e){Note("attach: "+e.GetType().Name+" "+e.Message);Drop();}
  }
  public void Open(){
+  PauseQuotes();
   if(host!=IntPtr.Zero&&Win.Visible(host)){
    var handle=new WindowInteropHelper(panel.Window);
    handle.Owner=host;

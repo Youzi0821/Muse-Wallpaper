@@ -57,8 +57,42 @@ class MainClass {
    }finally{layer.Restore();}
   }
  }
+ static void QuoteTest(){
+  var q=new Quotes();
+  var clock=new QuoteClock();
+  Assert(q.Enabled&&q.Seconds==300&&!clock.Tick(0,q,true,false)&&clock.Tick(5,q,true,false),"quote greeting after five idle seconds");
+  Assert(!clock.Tick(10,q,true,false)&&!clock.Showing,"quote expires after five seconds");
+  q.Seconds=10;
+  clock.Pause();
+  Assert(!clock.Tick(20,q,true,false)&&!clock.Tick(25,q,true,false)&&clock.Tick(30,q,true,false),"automatic quote interval");
+  Assert(!clock.Tick(35,q,false,false)&&!clock.Tick(40,q,true,false)&&!clock.Tick(80,q,true,false)&&!clock.Showing,"no catch-up after interaction or sleep");
+  q.Enabled=false;
+  Assert(!clock.Tick(85,q,true,false)&&!clock.Tick(90,q,true,false)&&clock.Tick(90,q,false,true),"manual quote when disabled");
+  var round=new System.Collections.Generic.HashSet<string>();
+  string last=null;
+  for(int i=0;i<q.Lines.Length;i++){last=q.Next();round.Add(last);}
+  Assert(round.Count==q.Lines.Length&&last!=q.Next(),"quote shuffle and round boundary");
+  Assert(Quotes.Interval("1.5",1)==90&&Quotes.Interval("24",2)==86400,"custom quote units");
+  int rejected=0;
+  foreach(string value in new[]{"9","86401","NaN",""}){
+   try{Quotes.Interval(value,0);}catch(FormatException){rejected++;}
+  }
+  Assert(rejected==4,"invalid quote intervals rejected");
+  var path=Path.Combine(Path.GetTempPath(),"MuseQuotes-"+Guid.NewGuid().ToString("N"));
+  try{
+   q.Save(path);
+   q.Lines=Quotes.Parse("  你好！\r\n\n你好！\n明天见。");
+   q.Save(path);
+   var saved=Quotes.Load(path);
+   Assert(!saved.Enabled&&saved.Seconds==10&&saved.Lines.Length==2&&saved.Lines[1]=="明天见。","quote preferences and custom lines roundtrip");
+   var editor=saved.Editor(path);
+   Assert(editor.FindName("Save")!=null,"quote editor resource");
+   editor.Close();
+  }finally{File.Delete(path);}
+ }
  static void Exercise(Panel panel){
   File.WriteAllText("checks.txt","");
+  QuoteTest();
   var page=(System.Windows.Controls.Grid)panel.Window.Content;page.Background=panel.Window.Background;panel.Window.Content=null;page.Resources=panel.Window.Resources;page.Measure(new Size(910,710));page.Arrange(new Rect(0,0,910,710));page.UpdateLayout();
   var image=new RenderTargetBitmap(910,710,96,96,PixelFormats.Pbgra32);
   image.Render(page);

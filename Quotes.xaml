@@ -1,0 +1,55 @@
+﻿<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Muse · 语录设置" Width="474" Height="540" MinWidth="452" MinHeight="440"
+ Background="#F6F6FA" Foreground="#27283A" FontFamily="Microsoft YaHei UI" FontSize="13"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Background" Value="#E9EAF4"/>
+   <Setter Property="Foreground" Value="#44465F"/>
+   <Setter Property="Padding" Value="12,7"/>
+   <Setter Property="Margin" Value="5,0,0,0"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".76"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".58"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <DockPanel Margin="20,18">
+  <StackPanel DockPanel.Dock="Top">
+   <CheckBox x:Name="Auto" Content="开启自动语录" FontWeight="SemiBold" FontSize="15" VerticalContentAlignment="Center"/>
+   <TextBlock Text="小人空闲时说一句，气泡停留约 5 秒。间隔可设为 10 秒至 24 小时。" Foreground="#63667D" Margin="0,6,0,13"/>
+   <DockPanel LastChildFill="False">
+    <StackPanel x:Name="Presets" Orientation="Horizontal" DockPanel.Dock="Right">
+     <Button Content="1 分钟" Tag="1"/><Button Content="5 分钟" Tag="5"/><Button Content="15 分钟" Tag="15"/>
+    </StackPanel>
+    <TextBox x:Name="Interval" Width="78" Padding="7,4" VerticalContentAlignment="Center" BorderBrush="#D7D8E6" AutomationProperties.Name="间隔"/>
+    <ComboBox x:Name="Unit" Width="70" Margin="6,0,0,0" VerticalContentAlignment="Center" AutomationProperties.Name="单位">
+     <ComboBoxItem Content="秒"/><ComboBoxItem Content="分钟"/><ComboBoxItem Content="小时"/>
+    </ComboBox>
+   </DockPanel>
+   <DockPanel Margin="0,19,0,8">
+    <Button DockPanel.Dock="Right" x:Name="Restore" Content="恢复内置语录"/>
+    <TextBlock Text="我的语录" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+   </DockPanel>
+  </StackPanel>
+  <StackPanel DockPanel.Dock="Bottom">
+   <TextBlock x:Name="Error" Foreground="#B63850" Margin="0,5,0,5" MinHeight="19" TextWrapping="Wrap"/>
+   <DockPanel>
+    <Button DockPanel.Dock="Right" x:Name="Save" Content="保存" Padding="20,8" Background="#565CDA" Foreground="White"/>
+    <Button DockPanel.Dock="Right" IsCancel="True" Content="取消" Padding="17,8"/>
+    <TextBlock Text="每行一句，最多 48 字。仅保存在本机。" Foreground="#63667D" VerticalAlignment="Center" FontSize="12"/>
+   </DockPanel>
+  </StackPanel>
+  <Border Background="White" BorderBrush="#D7D8E6" BorderThickness="1" CornerRadius="8" Padding="9,8,3,8">
+   <TextBox x:Name="Lines" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+    TextBlock.LineHeight="24" BorderThickness="0" Foreground="#32354A" AutomationProperties.Name="我的语录"/>
+  </Border>
+ </DockPanel>
+</Window>
