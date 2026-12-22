@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 using System.Runtime.InteropServices;
@@ -38,8 +38,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR {
  [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate IntPtr GetSizeFn(IntPtr self);
  [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate uint ReleaseFn(IntPtr self);
 
- internal static byte[] CompileBytecode(){
-  byte[] src=Encoding.ASCII.GetBytes(HlslSource);
+ internal static byte[] CompileBytecode(string source=HlslSource){
+  byte[] src=Encoding.ASCII.GetBytes(source);
   IntPtr code=IntPtr.Zero,err=IntPtr.Zero;
   int hr=D3DCompile(src,(IntPtr)src.Length,"wallfilter.hlsl",IntPtr.Zero,IntPtr.Zero,"main","ps_2_0",0,0,out code,out err);
   if(err!=IntPtr.Zero){
@@ -108,7 +108,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR {
  }
 }
 
-internal sealed class VideoStage : IDisposable {
+internal sealed partial class VideoStage : IDisposable {
+ readonly Grid glassHost=new Grid{ClipToBounds=true};
  readonly Window win;
  readonly Grid root;
  readonly Grid blurHost;
@@ -179,7 +180,10 @@ internal sealed class VideoStage : IDisposable {
   scrim=new Border{Background=Brushes.Black,Opacity=0,IsHitTestVisible=false};
 
   root=new Grid{ClipToBounds=true,Background=BrushFromWin32(backColor)};
-  root.Children.Add(blurHost);
+  var viewport=new Grid{ClipToBounds=true,Background=Brushes.Transparent};
+  viewport.Children.Add(blurHost);
+  glassHost.Children.Add(viewport);
+  root.Children.Add(glassHost);
   root.Children.Add(scrim);
   root.SizeChanged+=(s,e)=>LayoutMedia();
 

@@ -38,6 +38,12 @@ internal sealed class DesktopDock : IDisposable {
  readonly QuoteClock clock=new QuoteClock();
  readonly System.Diagnostics.Stopwatch elapsed=System.Diagnostics.Stopwatch.StartNew();
  QuoteBubble bubble;
+ InputGlow glow;
+ readonly string glowPath=Path.Combine(Data,"input-glow.off");
+ readonly string sidePath=Path.Combine(Data,"sidebar-glow.off");
+ bool glowEnabled,sideEnabled;
+ void Recolor(){if(glow!=null&&panel!=null)glow.Recolor(panel.ColorsChoice);}
+ void StopGlow(){if(glow!=null){glow.Dispose();glow=null;}}
  bool editing,sayNow;
  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
@@ -51,6 +57,9 @@ internal sealed class DesktopDock : IDisposable {
  }
  public DesktopDock(Panel p){
   panel=p;
+  if(panel!=null)panel.ColorsChanged+=Recolor;
+  glowEnabled=!File.Exists(glowPath);
+  sideEnabled=!File.Exists(sidePath);
   quotes=Quotes.Load(quotePath);
   posPath=Path.Combine(Data,"dock_pos.txt");
   LoadPos();
@@ -185,6 +194,26 @@ internal sealed class DesktopDock : IDisposable {
   menu.Items.Add(new Separator());
   QuoteMenu(menu);
   menu.Items.Add(idle);
+  var rim=new MenuItem{Header="输入框流光",IsCheckable=true,IsChecked=glowEnabled};
+  rim.Click+=(s,e)=>{
+   try{
+    Directory.CreateDirectory(Data);
+    if(rim.IsChecked)File.Delete(glowPath);else File.WriteAllText(glowPath,"off");
+    glowEnabled=rim.IsChecked;
+    StopGlow();
+   }catch{rim.IsChecked=glowEnabled;MessageBox.Show("无法保存输入框流光设置。","Muse 壁纸伴侣");}
+  };
+  menu.Items.Add(rim);
+  var side=new MenuItem{Header="对话选中动效",IsCheckable=true,IsChecked=sideEnabled};
+  side.Click+=(s,e)=>{
+   try{
+    Directory.CreateDirectory(Data);
+    if(side.IsChecked)File.Delete(sidePath);else File.WriteAllText(sidePath,"off");
+    sideEnabled=side.IsChecked;
+    StopGlow();
+   }catch{side.IsChecked=sideEnabled;MessageBox.Show("无法保存对话动效设置。","Muse 壁纸伴侣");}
+  };
+  menu.Items.Add(side);
   container.ContextMenu=menu;
   Action update=()=>img.Run(animate&&container.IsLoaded&&container.IsVisible&&
    !container.IsMouseOver&&!container.IsMouseCaptureWithin&&!menu.IsOpen);
@@ -223,6 +252,7 @@ internal sealed class DesktopDock : IDisposable {
   }
  }
  void Drop(){
+  StopGlow();
   PauseQuotes();
   if(bubble!=null){bubble.Dispose();bubble=null;}
   isDown=false;dragging=false;
@@ -321,6 +351,8 @@ internal sealed class DesktopDock : IDisposable {
   try{
    var h=Win.Muse();
    if(h==IntPtr.Zero){
+    StopGlow();
+    if(panel!=null)panel.ClearGlass();
     PauseQuotes();
     if(host!=IntPtr.Zero){
      if(!IsWindow(host))Drop();
@@ -333,6 +365,10 @@ internal sealed class DesktopDock : IDisposable {
     host=h;
     dock=BuildDock(h);
     Note("attached "+host+" "+dockHwnd);
+   }
+   if(glowEnabled||sideEnabled||(panel!=null&&panel.WantsGlass)){
+    if(glow==null){glow=new InputGlow(host,glowEnabled,sideEnabled);Recolor();}
+    glow.Update(ScaleOf(host),panel);
    }
    if(dragging)return;
    if(!dock.IsVisible)dock.Show();
@@ -350,6 +386,6 @@ internal sealed class DesktopDock : IDisposable {
   }
   panel.Show();
  }
- public void Dispose(){tick.Stop();Drop();}
+ public void Dispose(){if(panel!=null)panel.ColorsChanged-=Recolor;tick.Stop();Drop();}
 }
 }

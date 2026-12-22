@@ -93,6 +93,9 @@ internal class Player {
  DateTime fillAt;
  public int Color=-1;
  public bool Protect {set{under.Protect=value;}}
+ public void Glass(GlassMap map,GlassOptions opts,System.Windows.Media.Color tint){
+  if(video!=null)video.Glass(map,opts,tint);
+ }
  public bool UsingVideoStage {get{return video!=null;}}
  public void ApplyOptions(WallOptions next){
   options=(next??new WallOptions()).Clone();

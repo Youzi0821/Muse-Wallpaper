@@ -57,6 +57,31 @@ class MainClass {
    }finally{layer.Restore();}
   }
  }
+ static void ComposerTest(){
+  foreach(double scale in new[]{1.0,1.25,1.5}){
+   int r=(int)Math.Round(29*scale);
+   foreach(int height in new[]{2*r,4*r}){
+    using(var bitmap=new System.Drawing.Bitmap(36*r,9*r)){
+     int l=6*r,b=8*r,t=b-height;
+     using(var g=System.Drawing.Graphics.FromImage(bitmap)){
+      bool dark=height==2*r;
+      g.Clear(dark?System.Drawing.Color.FromArgb(24,24,24):System.Drawing.Color.White);
+      var fill=dark?System.Drawing.Brushes.DarkSlateGray:System.Drawing.Brushes.WhiteSmoke;
+      g.FillRectangle(fill,l,t,28*r,height);
+      Assert(Composer.Find(bitmap,scale).Width==0,"ignore square panel "+r+" "+height);
+      g.Clear(dark?System.Drawing.Color.FromArgb(24,24,24):System.Drawing.Color.White);
+      g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+      g.FillRectangle(fill,l+r,t,26*r,height);
+      if(height>2*r)g.FillRectangle(fill,l,t+r,28*r,height-2*r);
+      foreach(int x in new[]{l,l+26*r})foreach(int y in new[]{t,b-2*r})g.FillEllipse(fill,x,y,2*r,2*r);
+      g.FillRectangle(System.Drawing.Brushes.Black,l+3*r,t+r,12*r,5);
+     }
+     var box=Composer.Find(bitmap,scale);
+     Assert(Math.Abs(box.L-l)<=2&&Math.Abs(box.T-t)<=2&&Math.Abs(box.B-b)<=2&&Math.Abs(box.R-l-28*r)<=2,"composer bounds "+r+" "+height);
+    }
+   }
+  }
+ }
  static void QuoteTest(){
   var q=new Quotes();
   var clock=new QuoteClock();
@@ -92,8 +117,28 @@ class MainClass {
  }
  static void Exercise(Panel panel){
   File.WriteAllText("checks.txt","");
+  foreach(double dpi in new[]{1.0,1.25,1.5}){
+   using(var bmp=new System.Drawing.Bitmap(720,540)){
+    int x=(int)(98*dpi),y=(int)(100*dpi),width=(int)(215*dpi),height=(int)Math.Round(36*dpi);
+    using(var g=System.Drawing.Graphics.FromImage(bmp)){
+     g.Clear(System.Drawing.Color.FromArgb(24,24,24));
+     foreach(int level in new[]{31,38}){
+      using(var fill=new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(level,level,level))){
+       int r=(int)(12*dpi);
+       g.FillRectangle(fill,x+r,y,width-2*r,height);
+       g.FillRectangle(fill,x,y+r,width,height-2*r);
+       foreach(int left in new[]{x,x+width-2*r})foreach(int top in new[]{y,y+height-2*r})
+        g.FillEllipse(fill,left,top,r*2,r*2);
+      }
+      var row=SidebarGlow.Find(bmp,dpi,new Win.Rect());
+      Assert(level==31?row.Width==0:Math.Abs(row.L-x)<2&&row.T==y&&Math.Abs(row.Width-width)<3,"sidebar contrast "+level+" scale "+dpi);
+     }
+    }
+   }
+  }
+  ComposerTest();
   QuoteTest();
-  var page=(System.Windows.Controls.Grid)panel.Window.Content;page.Background=panel.Window.Background;panel.Window.Content=null;page.Resources=panel.Window.Resources;page.Measure(new Size(910,710));page.Arrange(new Rect(0,0,910,710));page.UpdateLayout();
+  var page=(System.Windows.Controls.Grid)panel.Window.Content;panel.Window.Content=null;page.Resources=panel.Window.Resources;page.Measure(new Size(910,710));page.Arrange(new Rect(0,0,910,710));page.UpdateLayout();
   var image=new RenderTargetBitmap(910,710,96,96,PixelFormats.Pbgra32);
   image.Render(page);
   var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
@@ -105,6 +150,19 @@ class MainClass {
   tuneImg.Render(page);panel.Window.Content=page;
   var tuneEnc=new PngBitmapEncoder();tuneEnc.Frames.Add(BitmapFrame.Create(tuneImg));
   using(var file=File.Create("panel-tune-test.png"))tuneEnc.Save(file);
+  panel.TestGlass();
+  panel.TestColors();
+  page=(System.Windows.Controls.Grid)panel.Window.Content;
+  panel.Window.Content=null;
+  foreach(int width in new[]{910,724}){
+   page.Measure(new Size(width,710));page.Arrange(new Rect(0,0,width,710));page.UpdateLayout();
+   var sample=new RenderTargetBitmap(width,710,96,96,PixelFormats.Pbgra32);
+   sample.Render(page);
+   var colorEnc=new PngBitmapEncoder();colorEnc.Frames.Add(BitmapFrame.Create(sample));
+   using(var file=File.Create("panel-colors-"+width+".png"))colorEnc.Save(file);
+  }
+  panel.Window.Content=page;
+  panel.ShowTuneForTest();
   panel.Test();
   var wo=new WallOptions{Blur=12,Brightness=130,Contrast=160,Saturation=150,Fit="contain",FlipX=true,PosX=25,PosY=75,Zoom=140,Transparency=20,Darken=35,Speed=1.5};
   var parsed=WallOptions.Parse(wo.Serialize());
