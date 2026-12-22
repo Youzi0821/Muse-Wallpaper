@@ -6,6 +6,8 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Forms=System.Windows.Forms;
+[assembly: System.Reflection.AssemblyVersion("1.4.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.4.1")]
 namespace MuseWall {
 class MainClass {
  static void Assert(bool pass,string name){

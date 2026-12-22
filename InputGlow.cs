@@ -14,7 +14,7 @@ namespace MuseWall {
 internal static class Composer {
  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,int flags);
  [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr hwnd);
- public static Win.Rect Measure(IntPtr host,Win.Rect bounds,double scale,bool input,bool sidebar,ref Win.Rect selected,GlassMap target=null){
+ public static Win.Rect Measure(IntPtr host,Win.Rect bounds,double scale,bool input,bool sidebar,ref Win.Rect selected,GlassMap target=null,byte[] buffer=null){
   var last=selected;selected=new Win.Rect();
   if(IsHungAppWindow(host)||!Win.Visible(host))return new Win.Rect();
   int height=bounds.Height;
@@ -31,7 +31,8 @@ internal static class Composer {
    if(target!=null){
     var visible=Win.Bounds(host);
     visible.L-=bounds.L;visible.R-=bounds.L;visible.T-=bounds.T;visible.B-=bounds.T;
-    var detected=GlassMap.Detect(bitmap,scale,visible,box,row);
+    var detected=GlassMap.Detect(bitmap,scale,visible,box,row,buffer);
+    target.Sheet=detected.Sheet;
     target.Width=detected.Width;target.Height=detected.Height;target.Scale=scale;
     target.Boxes.AddRange(detected.Boxes);
    }
@@ -89,6 +90,19 @@ internal static class Composer {
 }
 }
 namespace MuseWall {
+internal sealed class SettingsBurst {
+ public int Revision;
+ public long Due,Until;
+ public void Signal(long now,bool wheel){
+  Revision++;
+  Due=now+(wheel?150:18);
+  Until=now+680;
+ }
+ public void Sample(long now,bool changed){
+  if(changed)Until=Math.Max(Until,now+320);
+  Due=now+42;
+ }
+}
 internal sealed class InputGlow : IDisposable {
  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
  readonly IntPtr host;
@@ -98,6 +112,44 @@ internal sealed class InputGlow : IDisposable {
  Win.Rect previous,frame;
  bool busy,disposed;
  long next;
+ byte[] pixels;
+ bool settings,foreground;
+ bool listening;
+ public bool FastSettings{get{return settings&&!listening&&GetForegroundWindow()==host;}}
+ readonly SettingsBurst burst=new SettingsBurst();
+ readonly System.Windows.Threading.DispatcherTimer pulse=new System.Windows.Threading.DispatcherTimer();
+ Panel ownerPanel;
+ double dpi;
+ GlassMap latest;
+ void Listen(bool enable){
+  if(enable==listening)return;
+  if(enable)listening=Ink.ListenSettings(host,OnSettingsInput);
+  else{
+   Ink.StopSettings(OnSettingsInput);listening=false;
+   pulse.Stop();burst.Due=burst.Until=0;
+  }
+ }
+ void Schedule(){
+  pulse.Stop();
+  pulse.Interval=TimeSpan.FromMilliseconds(Math.Max(1,burst.Due-time.ElapsedMilliseconds));
+  pulse.Start();
+ }
+ void OnSettingsInput(bool wheel,int x,int y){
+  // The shared mouse callback only posts work. Never capture or draw in it.
+  ui.BeginInvoke((Action)delegate{
+   if(disposed||!listening||latest==null||GetForegroundWindow()!=host||!ownerPanel.WantsGlass)return;
+   var bounds=Win.Bounds(host);
+   var sheet=latest.Sheet;
+   x-=bounds.L;y-=bounds.T;
+   bool inside=x>=sheet.L&&x<sheet.R&&y>=sheet.T&&y<sheet.B;
+   if(wheel&&!inside)return;
+   bool nav=inside&&x<sheet.L+224*dpi;
+   burst.Signal(time.ElapsedMilliseconds,wheel);
+   next=burst.Due;
+   Schedule();
+   if(wheel||nav)ownerPanel.SuspendCards(wheel&&!nav);
+  },System.Windows.Threading.DispatcherPriority.Input);
+ }
  readonly System.Diagnostics.Stopwatch time=System.Diagnostics.Stopwatch.StartNew();
 
  readonly bool input,sidebar;
@@ -112,25 +164,57 @@ internal sealed class InputGlow : IDisposable {
  }
  public InputGlow(IntPtr owner,bool inputEnabled,bool sidebarEnabled){
   host=owner;input=inputEnabled;sidebar=sidebarEnabled;
+  pulse.Tick+=(s,e)=>{
+   pulse.Stop();
+   if(disposed||!listening||GetForegroundWindow()!=host||!ownerPanel.WantsGlass)return;
+   if(time.ElapsedMilliseconds<burst.Due){Schedule();return;}
+   if(!busy)Update(dpi,ownerPanel);
+  };
  }
  public void Update(double scale,Panel panel){
+  ownerPanel=panel;dpi=scale;
+  bool active=GetForegroundWindow()==host;
+  Listen(active&&settings&&panel!=null&&panel.WantsGlass);
   Win.Rect bounds;
   if(!Win.GetWindowRect(host,out bounds)||bounds.Width<320||bounds.Height<200){HideBoth();return;}
   if(!frame.Equals(bounds)){frame=bounds;HideBoth();next=0;}
+  if(active&&!foreground)next=0;
+  foreground=active;
   if(busy||time.ElapsedMilliseconds<next)return;
   busy=true;
-  next=time.ElapsedMilliseconds+(GetForegroundWindow()==host?160:850);
+  int revision=burst.Revision;
+  long started=time.ElapsedMilliseconds;
+  next=started+(active?160:850);
   var selected=last;
   var map=panel!=null&&panel.WantsGlass?new GlassMap():null;
+  if(map==null){settings=false;pixels=null;}
   ThreadPool.QueueUserWorkItem(delegate{
    Win.Rect box=new Win.Rect();
-   try{box=Composer.Measure(host,bounds,scale,input,sidebar,ref selected,map);}catch{selected=new Win.Rect();}
+   try{
+    if(map!=null){
+     int size=checked(bounds.Width*bounds.Height*4);
+     if(pixels==null||pixels.Length!=size)pixels=new byte[size];
+    }
+    box=Composer.Measure(host,bounds,scale,input,sidebar,ref selected,map,pixels);
+   }catch{selected=new Win.Rect();}
+   finally{if(pixels!=null)Array.Clear(pixels,0,pixels.Length);}
    ui.BeginInvoke((Action)delegate{
     busy=false;
     if(disposed)return;
+    if(revision!=burst.Revision&&listening){Schedule();return;}
     Win.Rect now;
     if(!Win.Visible(host)||!Win.GetWindowRect(host,out now)||!now.Equals(bounds)){HideBoth();return;}
-    if(map!=null)panel.AcceptGlass(map);
+    if(map!=null&&map.Width>0){
+     settings=map.Sheet.Width>0&&panel.WantsGlass;
+     Listen(settings&&GetForegroundWindow()==host);
+     if(listening){
+      burst.Sample(started,!map.Same(latest));
+      if(time.ElapsedMilliseconds<burst.Until){next=burst.Due;Schedule();}
+     }
+     latest=settings?map:null;
+     if(FastSettings)next=started+75;
+     panel.AcceptGlass(map);
+    }
     if(sidebar){
      try{
       if(selected.Width>0&&rail==null){rail=new SidebarGlow(host);rail.Recolor(colors);}
@@ -167,7 +251,7 @@ internal sealed class InputGlow : IDisposable {
   if(surface!=null){if(surface.IsVisible)surface.Hide();surface.Content=null;}
  }
  void HideBoth(){Hide();if(rail!=null)rail.Hide();last=new Win.Rect();}
- public void Dispose(){disposed=true;if(rail!=null)rail.Dispose();if(surface!=null)surface.Close();}
+ public void Dispose(){disposed=true;Listen(false);if(rail!=null)rail.Dispose();if(surface!=null)surface.Close();}
 
  // One luminous focus traces the rounded path. All strokes share the same
  // animated brush, leaving the text, icons and fill completely transparent.

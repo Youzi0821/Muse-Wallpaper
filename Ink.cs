@@ -36,12 +36,28 @@ namespace MuseWall {
   static HookProc wheelProc;
   static IntPtr wheelHook;
   static int hookUsers;
+  static event Action<bool,int,int> settingsInput;
+  internal static bool ListenSettings(IntPtr host,Action<bool,int,int> listener){
+   AcquireWheelHook(host);
+   if(wheelHook==IntPtr.Zero){ReleaseWheelHook();return false;}
+   settingsInput+=listener;
+   return true;
+  }
+  internal static void StopSettings(Action<bool,int,int> listener){
+   settingsInput-=listener;
+   ReleaseWheelHook();
+  }
 
   static IntPtr OnMouseHook(int code,IntPtr wParam,IntPtr lParam){
    if(code>=0){
     int msg=wParam.ToInt32();
-    if((msg==WM_MOUSEWHEEL||msg==WM_MOUSEHWHEEL)&&GetForegroundWindow()==watchedHost){
-     System.Threading.Interlocked.Exchange(ref lastWheelTicks,DateTime.UtcNow.Ticks);
+    bool wheel=msg==WM_MOUSEWHEEL||msg==WM_MOUSEHWHEEL;
+    if((wheel||msg==0x0202 /* WM_LBUTTONUP */)&&GetForegroundWindow()==watchedHost){
+     if(wheel)System.Threading.Interlocked.Exchange(ref lastWheelTicks,DateTime.UtcNow.Ticks);
+     var notify=settingsInput;
+     if(notify!=null){
+      try{notify(wheel,Marshal.ReadInt32(lParam),Marshal.ReadInt32(lParam,4));}catch{}
+     }
     }
    }
    return CallNextHookEx(wheelHook,code,wParam,lParam);

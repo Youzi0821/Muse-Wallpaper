@@ -29,6 +29,35 @@ internal sealed class GlassMap {
  public readonly List<Win.Rect> Boxes=new List<Win.Rect>();
  public int Width,Height;
  public double Scale;
+ public Win.Rect Sheet;
+ public GlassMap WithoutCards(bool keepNavigation){
+  var result=new GlassMap{Width=Width,Height=Height,Scale=Scale,Sheet=Sheet};
+  foreach(var r in Boxes){
+   if(r.L>Sheet.L&&r.R<Sheet.R&&r.T>=Sheet.T&&r.B<=Sheet.B&&
+      (!keepNavigation||r.R>Sheet.L+224*Scale))continue;
+   result.Add(r);
+  }
+  return result;
+ }
+ static bool Close(Win.Rect a,Win.Rect b){
+  return Math.Abs(a.L-b.L)<=2&&Math.Abs(a.T-b.T)<=2&&Math.Abs(a.R-b.R)<=2&&Math.Abs(a.B-b.B)<=2;
+ }
+ public GlassMap Confirmed(GlassMap previous,GlassMap applied=null){
+  var result=new GlassMap{Width=Width,Height=Height,Scale=Scale,Sheet=Sheet};
+  bool compatible=previous!=null&&previous.Width==Width&&previous.Height==Height&&previous.Scale==Scale;
+  foreach(var r in Boxes){
+   // Replace the sheet and its cards together. Keep two-sample filtering outside.
+   bool inside=Sheet.Width>0&&r.L>=Sheet.L&&r.T>=Sheet.T&&r.R<=Sheet.R&&r.B<=Sheet.B;
+   if(inside)result.Add(r);
+   else if(compatible)foreach(var old in previous.Boxes)if(Close(old,r)){
+    var aligned=r;
+    if(applied!=null&&applied.Width==Width&&applied.Height==Height&&applied.Scale==Scale)
+     foreach(var current in applied.Boxes)if(Close(current,r)){aligned=current;break;}
+    result.Add(aligned);break;
+   }
+  }
+  return result;
+ }
  public bool Same(GlassMap other){
   if(other==null||Width!=other.Width||Height!=other.Height||Scale!=other.Scale||Boxes.Count!=other.Boxes.Count)return false;
   for(int i=0;i<Boxes.Count;i++)if(!Boxes[i].Equals(other.Boxes[i]))return false;
@@ -39,14 +68,17 @@ internal sealed class GlassMap {
   foreach(var q in Boxes)if(Math.Abs(q.L-r.L)<8&&Math.Abs(q.T-r.T)<8)return;
   Boxes.Add(r);
  }
- public static GlassMap Detect(Drawing.Bitmap bmp,double scale,Win.Rect visible,Win.Rect input,Win.Rect side){
+ public static GlassMap Detect(Drawing.Bitmap bmp,double scale,Win.Rect visible,Win.Rect input,Win.Rect side,byte[] buffer=null){
   var map=new GlassMap{Width=visible.Width,Height=visible.Height,Scale=scale};
   map.Add(input);map.Add(side);
   var data=bmp.LockBits(new Drawing.Rectangle(0,0,bmp.Width,bmp.Height),Imaging.ImageLockMode.ReadOnly,Imaging.PixelFormat.Format32bppRgb);
   try{
-   var scan=new Reader{w=data.Width,h=data.Height,stride=data.Stride,unit=scale,bytes=new byte[data.Stride*data.Height]};
-   Marshal.Copy(data.Scan0,scan.bytes,0,scan.bytes.Length);
-   scan.Dialog(map);
+   int size=data.Stride*data.Height;
+   var scan=new Reader{w=data.Width,h=data.Height,stride=data.Stride,unit=scale,bytes=buffer!=null&&buffer.Length>=size?buffer:new byte[size]};
+   Marshal.Copy(data.Scan0,scan.bytes,0,size);
+   scan.Dialog();
+   map.Add(scan.sheet);
+   if(scan.sheet.Width>0)map.Sheet=new Win.Rect{L=scan.sheet.L-visible.L,T=scan.sheet.T-visible.T,R=scan.sheet.R-visible.L,B=scan.sheet.B-visible.T};
    scan.Find(map,visible);
   }finally{bmp.UnlockBits(data);}
   for(int i=0;i<map.Boxes.Count;i++){
@@ -54,23 +86,50 @@ internal sealed class GlassMap {
   }
   return map;
  }
+ // Probe only the sheet edges when sidebar glow runs without video glass.
+ public static Win.Rect SettingsBounds(Imaging.BitmapData data,double scale){
+  var scan=new Reader{w=data.Width,h=data.Height,stride=data.Stride,unit=scale,source=data.Scan0};
+  scan.Dialog();
+  return scan.sheet;
+ }
  sealed class Reader {
   public int w,h,stride;
   public double unit;
   public byte[] bytes;
-  int G(int x,int y){return bytes[y*stride+x*4+1];}
+  public IntPtr source;
+  int G(int x,int y){
+   int offset=y*stride+x*4+1;
+   return bytes!=null?bytes[offset]:Marshal.ReadByte(source,offset);
+  }
   bool Near(int x,int y,int c){return Math.Abs(G(x,y)-c)<=2;}
   // The settings sheet is additive. Its backdrop still shows the main controls.
-  Win.Rect sheet;
-  public void Dialog(GlassMap map){
+  public Win.Rect sheet;
+  int Edge(int x,int y,int step){
+   int a=G(x,y-step),b=G(x,y),c=G(x,y+step);
+   return Math.Max(Math.Min(a,b),Math.Min(Math.Max(a,b),c));
+  }
+  public void Dialog(){
    int x=w/2,y=h/2+(int)Math.Round(16*unit),dx=(int)Math.Round(400*unit),dy=(int)Math.Round(300*unit);
    int l=x-dx,t=y-dy,r=x+dx,b=y+dy,d=(int)Math.Round(5*unit);
    if(l<=d||t<=d||r+d>=w||b+d>=h)return;
-   int c=G(l+d,y);
-   if(!Near(r-d,y,c)||!Near(x,t+d,c)||!Near(x,b-d,c)||
-      Math.Abs(G(l-d,y)-c)<12||Math.Abs(G(r+d,y)-c)<12||Near(l+2,t+2,c))return;
+   // Compare each gutter with its own median. A card may touch the lower edge.
+   // Stay between the scrollbar (4-8 DIP) and the card margin (24 DIP).
+   int rightX=r-(int)Math.Round(13*unit);
+   int left=Edge(l+d,y,dy/3),right=Edge(rightX,y,dy/3),top=Edge(x,t+d,dx/3);
+   int corners=0,hits=0,sides=0;
+   foreach(int row in new[]{t+2,b-2}){
+    if(!Near(l+2,row,left))corners++;
+    if(!Near(r-2,row,right))corners++;
+   }
+   for(int i=-2;i<=2;i++){
+    int row=y+i*dy/3,col=x+i*dx/3;
+    if(Near(l+d,row,left)&&Math.Abs(G(l-d,row)-left)>=12)sides++;
+    if(Near(rightX,row,right)&&Math.Abs(G(r+d,row)-right)>=12)sides++;
+    if(Near(col,t+d,top)&&Math.Abs(G(col,t-d)-top)>=8)hits++;
+    if(Math.Abs(G(col,b-d)-G(col,b+d))>=8)hits++;
+   }
+   if(corners<2||sides<7||sides+hits<11)return;
    sheet=new Win.Rect{L=l,T=t,R=r,B=b};
-   map.Add(sheet);
   }
   // Accept only fixed chrome and cards inside the verified settings sheet.
   // Messages can have exactly the same corner radius as the fixed buttons.
@@ -108,7 +167,8 @@ internal sealed class GlassMap {
      int limit=Math.Min(h-2,b+radius+2);
      // Recover the full bottom edge from the rounded corners.
      while(b<limit&&Near(m,b,c))b++;
-     if(b-t<8*d||b-t>unit*440||b>=limit||!Near(m,b-2,c)||
+     int maxHeight=sheet.Width>0&&t>sheet.T&&b<=sheet.B?sheet.Height:(int)(unit*440);
+     if(b-t<8*d||b-t>maxHeight||b>=limit||!Near(m,b-2,c)||
         !Near(l+d,b-3,c)||!Near(x-d,b-3,c)||Near(left+1,b-2,c)||Near(right-2,b-2,c))continue;
      var candidate=new Win.Rect{L=left,T=t,R=right,B=b};
      if(FixedControl(candidate,visible))map.Add(candidate);
@@ -132,6 +192,15 @@ internal sealed class GlassMap {
    }
   }
  }
+ static readonly SolidColorBrush[] levels=BuildLevels();
+ static SolidColorBrush[] BuildLevels(){
+  var brushes=new SolidColorBrush[9];
+  for(int i=0;i<9;i++){
+   byte v=(byte)(255*(1-Math.Pow(1-i/8.0,2)));
+   brushes[i]=new SolidColorBrush(Color.FromRgb(v,v,v));brushes[i].Freeze();
+  }
+  return brushes;
+ }
  public ImageBrush Mask(){
   var dv=new DrawingVisual();
   using(var dc=dv.RenderOpen()){
@@ -141,8 +210,7 @@ internal sealed class GlassMap {
     if(b.Height>480*Scale)radius=32*Scale;
     if(b.Height>50*Scale&&b.Height<320*Scale&&b.Width>560*Scale&&b.B>Height-45*Scale)radius=Math.Min(29*Scale,b.Height*.5);
     for(int i=0;i<=8;i++){
-     byte v=(byte)(255*(1-Math.Pow(1-i/8.0,2)));
-     dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(v,v,v)),null,rect,Math.Max(0,radius-i*Scale),Math.Max(0,radius-i*Scale));
+     dc.DrawRoundedRectangle(levels[i],null,rect,Math.Max(0,radius-i*Scale),Math.Max(0,radius-i*Scale));
      rect.Inflate(-Scale,-Scale);
      if(rect.IsEmpty)break;
     }
@@ -251,12 +319,17 @@ partial class Panel {
   lastGlass=stableGlass=null;
   player.Glass(null,glass,ColorsChoice.Tint(2));
  }
+ public void SuspendCards(bool keepNavigation){
+  if(!WantsGlass||stableGlass==null||stableGlass.Sheet.Width==0)return;
+  var fixedMap=stableGlass.WithoutCards(keepNavigation);
+  if(fixedMap.Same(stableGlass))return;
+  stableGlass=fixedMap;
+  DrawGlass();
+ }
  public void AcceptGlass(GlassMap next){
   if(!WantsGlass)return;
   if(next.Same(stableGlass)){lastGlass=next;return;}
-  var stable=new GlassMap{Width=next.Width,Height=next.Height,Scale=next.Scale};
-  if(lastGlass!=null&&lastGlass.Width==next.Width&&lastGlass.Height==next.Height)
-   foreach(var r in next.Boxes)if(lastGlass.Boxes.Contains(r))stable.Add(r);
+  var stable=next.Confirmed(lastGlass,stableGlass);
   lastGlass=next;
   if(stable.Same(stableGlass))return;
   stableGlass=stable;
@@ -310,9 +383,10 @@ partial class Panel {
    var visible=new Win.Rect{R=1536,B=912};
    var input=new Win.Rect{L=540,T=838,R=1310,B=896};
    var side=new Win.Rect{L=90,T=92,R=306,B=128};
+   var paint=Drawing.Color.FromArgb(68,68,68);
    Action<int,int,int,int,int> rounded=(x,y,w,h,r)=>{
     using(var g=Drawing.Graphics.FromImage(bmp))
-    using(var fill=new Drawing.SolidBrush(Drawing.Color.FromArgb(68,68,68))){
+    using(var fill=new Drawing.SolidBrush(paint)){
      g.FillRectangle(fill,x+r,y,w-2*r,h);
      g.FillRectangle(fill,x,y+r,w,h-2*r);
      foreach(int l in new[]{x,x+w-2*r})foreach(int t in new[]{y,y+h-2*r})
@@ -331,6 +405,58 @@ partial class Panel {
    using(var g=Drawing.Graphics.FromImage(bmp))g.FillRectangle(Drawing.Brushes.Gray,640,350,460,100);
    var settings=GlassMap.Detect(bmp,1,visible,input,side);
    check(chat.Boxes.TrueForAll(q=>settings.Boxes.Contains(q))&&settings.Boxes.Exists(q=>q.Width==800),"settings retain main glass");
+   paint=Drawing.Color.FromArgb(31,31,31);
+   rounded(90,92,216,36,12);
+   var dimmed=SidebarGlow.Find(bmp,1,new Win.Rect());
+   check(dimmed.T==92&&Math.Abs(dimmed.Width-216)<=2,"dimmed selected conversation visible when starting in settings");
+   check(SidebarGlow.Find(bmp,1,side).Equals(dimmed),"keep selected conversation across settings open");
+   paint=Drawing.Color.FromArgb(68,68,68);
+   using(var g=Drawing.Graphics.FromImage(bmp)){
+    using(var fill=new Drawing.SolidBrush(paint))g.FillRectangle(fill,630,320,500,145);
+    g.FillRectangle(Drawing.Brushes.Gray,616,606,528,166);
+   }
+
+   Action<int> card=y=>{
+    using(var g=Drawing.Graphics.FromImage(bmp))
+    using(var fill=new Drawing.SolidBrush(paint))g.FillRectangle(fill,610,230,538,225);
+    paint=Drawing.Color.Gray;
+    rounded(616,y,528,66,16);
+    paint=Drawing.Color.FromArgb(68,68,68);
+   };
+   card(258);
+   var browser=GlassMap.Detect(bmp,1,visible,input,side);
+   check(browser.Sheet.Width==800&&browser.Confirmed(settings).Boxes.Exists(q=>q.T==258),"bottom card does not hide settings");
+   card(360);
+   var switched=GlassMap.Detect(bmp,1,visible,input,side).Confirmed(browser);
+   check(switched.Boxes.Exists(q=>q.T==360)&&!switched.Boxes.Exists(q=>q.T==258),"replace settings cards in one sample");
+   check(chat.Confirmed(switched).Same(chat),"close settings without stale cards");
+   var scrolling=browser.WithoutCards(true);
+   check(scrolling.Boxes.Contains(browser.Sheet)&&scrolling.Boxes.Contains(input)&&
+    !scrolling.Boxes.Exists(q=>q.T==258),"scroll retains settings shell and composer only outside moving region");
+   var burst=new SettingsBurst();
+   burst.Signal(100,false);
+   check(burst.Due==118&&burst.Until==780,"click requests early capture");
+   int pending=burst.Revision;
+   burst.Signal(120,true);burst.Signal(200,true);
+   check(burst.Due==350&&burst.Revision!=pending,"wheel invalidates pending capture and waits for last scroll");
+   burst.Sample(850,true);
+   check(burst.Due==892&&burst.Until==1170,"late layout changes extend burst");
+   using(var g=Drawing.Graphics.FromImage(bmp)){
+    g.FillRectangle(Drawing.Brushes.DimGray,1148,220,20,500);
+    g.FillRectangle(Drawing.Brushes.Black,370,470,8,5);
+   }
+   check(GlassMap.Detect(bmp,1,visible,input,side).Sheet.Width==800,"different gutter shades and occluded side probe");
+   using(var g=Drawing.Graphics.FromImage(bmp))g.FillRectangle(Drawing.Brushes.Silver,1160,226,5,237);
+   check(GlassMap.Detect(bmp,1,visible,input,side).Sheet.Width==800,"visible scrollbar does not hide sheet");
+   using(var g=Drawing.Graphics.FromImage(bmp))
+   using(var fill=new Drawing.SolidBrush(paint))g.FillRectangle(fill,605,220,540,552);
+   paint=Drawing.Color.Gray;
+   rounded(616,236,528,500,16);
+   var tall=GlassMap.Detect(bmp,1,visible,input,side);
+   check(tall.Boxes.Exists(q=>q.Height==500),"tall settings card");
+   var jitter=new GlassMap{Width=chat.Width,Height=chat.Height,Scale=1};
+   var shifted=input;shifted.L+=2;shifted.R+=2;jitter.Add(shifted);
+   check(jitter.Confirmed(chat,chat).Boxes.Contains(input),"stable controls ignore two pixel jitter");
   }
   check(GlassEffect.Available,"glass shader compiled");
   var sample=Find<Grid>("GlassSample");

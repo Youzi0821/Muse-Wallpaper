@@ -20,10 +20,12 @@ internal sealed class SidebarGlow : IDisposable {
    int x0=(int)Math.Round(84*scale),probe=(int)Math.Round(116*scale);
    var best=new Win.Rect();
    if(d<2||bmp.Width<probe+30*d)return best;
+   var sheet=GlassMap.SettingsBounds(data,scale);
+   bool dimmed=sheet.Width>0;
    int score=100;
    for(int t=(int)(86*scale);t+height+d<bmp.Height;t++){
     int bg=at(x0,t+d),fill=at(probe,t+d),contrast=Math.Abs(fill-bg);
-    if(contrast<10||contrast>21||Math.Abs(at(probe,t-1)-bg)>2||Math.Abs(at(probe,t)-fill)>2)continue;
+    if(contrast<(dimmed?5:10)||contrast>21||Math.Abs(at(probe,t-1)-bg)>2||Math.Abs(at(probe,t)-fill)>2)continue;
     int b=t+height;
     while(b>t+height-3&&Math.Abs(at(probe,b-1)-fill)>2)b--;
     if(Math.Abs(at(probe,b-1)-fill)>2||Math.Abs(at(probe,b+2)-bg)>2)continue;
@@ -37,7 +39,8 @@ internal sealed class SidebarGlow : IDisposable {
     while(r<bmp.Width-d&&Math.Abs(at(r,y)-fill)<=2)r++;
     if(r>=bmp.Width-d||r-edge>2*d||Math.Abs(at(r+d,y)-bg)>2||Math.Abs(at(r-3,t+2)-bg)>2)continue;
     if(Math.Abs(at(l+d,y)-fill)>2||Math.Abs(at(r-d,y)-fill)>2||Math.Abs(at(r-4*d,b-3)-fill)>2)continue;
-    int cost=Math.Abs(contrast-14)*2+(Math.Abs(last.T-t)<3?0:1);
+    if(dimmed&&r>sheet.L&&b>sheet.T&&t<sheet.B)continue;
+    int cost=Math.Abs(contrast-(dimmed?8:14))*2+(Math.Abs(last.T-t)<3?0:1);
     if(cost<score){score=cost;best=new Win.Rect{L=l,T=t,R=r,B=b};}
    }
    return best;

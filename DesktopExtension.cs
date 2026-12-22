@@ -64,7 +64,11 @@ internal sealed class DesktopDock : IDisposable {
   posPath=Path.Combine(Data,"dock_pos.txt");
   LoadPos();
   tick.Interval=TimeSpan.FromMilliseconds(180);
-  tick.Tick+=(s,e)=>Update();
+  tick.Tick+=(s,e)=>{
+   Update();
+   int interval=glow!=null&&glow.FastSettings&&panel!=null&&panel.WantsGlass?85:180;
+   if(tick.Interval.TotalMilliseconds!=interval)tick.Interval=TimeSpan.FromMilliseconds(interval);
+  };
   tick.Start();
  }
  void LoadPos(){
@@ -369,7 +373,7 @@ internal sealed class DesktopDock : IDisposable {
    if(glowEnabled||sideEnabled||(panel!=null&&panel.WantsGlass)){
     if(glow==null){glow=new InputGlow(host,glowEnabled,sideEnabled);Recolor();}
     glow.Update(ScaleOf(host),panel);
-   }
+   }else StopGlow();
    if(dragging)return;
    if(!dock.IsVisible)dock.Show();
    Place(false,0,0);
